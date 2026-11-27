@@ -3914,9 +3914,7 @@ input[type="month"].form-input,
 </nav>
 
 <script>
-<!-- ═══════════════════════════════════════════════════════════════
-     EBHA NAV FIX v2 — Kalıcı (Sayfa Yenilemelerinde de Çalışır)
-     ═══════════════════════════════════════════════════════════════ -->
+
 
 (function(){
   'use strict';
@@ -4328,13 +4326,30 @@ async function loadAllData() {
     state.archives = archs.reduce((acc, a) => { acc[a.month] = a.data; return acc; }, {});
 
     /* 🆕 Kategori versiyon kontrolü */
-    const storedKatVer = Number(localStorage.getItem('kat_version') || 0);
-    if (storedKatVer < KAT_VERSION) {
-      state.kategoriler = DEFAULT_KATEGORILER();
-      await saveKategoriler();
-      localStorage.setItem('kat_version', String(KAT_VERSION));
-      console.log('[Migration] Kategoriler yeni varsayılana güncellendi (v' + KAT_VERSION + ')');
-    } else {
+const storedKatVer = Number(localStorage.getItem('kat_version') || 0);
+if (storedKatVer < KAT_VERSION) {
+  state.kategoriler = DEFAULT_KATEGORILER();
+  /* ✅ ÖNCE versiyonu yaz — sonra kaydet.
+     localStorage başarısız olursa bile broadcast tetiklenmesin. */
+  try {
+    localStorage.setItem('kat_version', String(KAT_VERSION));
+  } catch (_) { /* private mode → sessiz geç */ }
+
+  /* ✅ Broadcast YAPMADAN kaydet — diğer sekmelere yayılmasın */
+  if (db) {
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('kategoriler', 'readwrite');
+        const store = tx.objectStore('kategoriler');
+        store.put({ tip: 'gelir', kategoriler: state.kategoriler.gelir });
+        store.put({ tip: 'gider', kategoriler: state.kategoriler.gider });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (e) { console.warn('[Migration] Kategori kaydı:', e); }
+  }
+  console.log('[Migration] Kategoriler yeni varsayılana güncellendi (v' + KAT_VERSION + ')');
+} else {
       const kats = await dbGetAll('kategoriler');
       kats.forEach(k => { if (k.tip === 'gelir' || k.tip === 'gider') state.kategoriler[k.tip] = k.kategoriler; });
     }
