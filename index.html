@@ -17126,6 +17126,267 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     return 0;
   }
 })();
+
+<!-- ═══════════════════════════════════════════════════════════════
+     EBHA ENTEGRE v7 — Gelir/Gider ↔ Hesap Otomatik Bağlantı
+     - Gelir/gider formuna otomatik hesap seçici ekler
+     - Kaydedince bakiye günceller
+     - Silinince otomatik iade eder
+     ═══════════════════════════════════════════════════════════════ -->
+<script>
+(function() {
+  'use strict';
+  const log = (...a) => console.log('%c[EBHA-ENT]', 'color:#047857;font-weight:bold', ...a);
+  const warn = (...a) => console.warn('%c[EBHA-ENT]', 'color:#DC2626;font-weight:bold', ...a);
+
+  log('▶ Başladı');
+
+  function waitForAM(cb, tries = 30) {
+    if (window.AccountManager) return cb(window.AccountManager);
+    if (tries <= 0) return warn('✗ AccountManager bulunamadı');
+    setTimeout(() => waitForAM(cb, tries - 1), 200);
+  }
+
+  waitForAM(function(AM) {
+    log('✓ AccountManager hazır');
+
+    /* ═══════════════ YARDIMCILAR ═══════════════ */
+    function fmt(n) {
+      return new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n)||0) + ' ₺';
+    }
+    function esc(s) {
+      return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function toast(m) {
+      if (typeof window.toast === 'function') { try { return window.toast(m); } catch(e){} }
+      const t = document.createElement('div');
+      t.textContent = m;
+      t.style.cssText = 'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#0B1527;color:#fff;padding:10px 20px;border-radius:40px;font-size:13px;z-index:99999;box-shadow:0 12px 32px rgba(0,0,0,.2);max-width:90%;text-align:center;';
+      document.body.appendChild(t);
+      setTimeout(() => t.remove(), 2400);
+    }
+
+    /* ═══════════════ HESAP SEÇİCİ HTML ═══════════════ */
+    function buildAccountSelector(type) {
+      const allowed = type === 'gider'
+        ? ['checking', 'overdraft', 'credit_card', 'cash']
+        : ['checking', 'overdraft', 'cash'];
+      const accounts = AM.getAccounts().filter(a => allowed.includes(a.type));
+      if (!accounts.length) {
+        return '<div style="color:#B91C1C;font-size:12px;padding:10px;background:#FEF2F2;border-radius:8px;margin-bottom:10px;text-align:left;">'+
+          '<i class="fa-solid fa-triangle-exclamation"></i> Önce bir hesap eklemelisin. <b>Hesaplar</b> sekmesinden ekleyebilirsin.</div>';
+      }
+      const opts = accounts.map(a => {
+        const T = AM.TYPES[a.type];
+        const avail = AM.getAvailableLimit(a);
+        return `<option value="${a.id}">${esc(a.name)} — ${T.label} (${fmt(avail)})</option>`;
+      }).join('');
+      const isGider = type === 'gider';
+      return `
+        <div class="form-group" style="text-align:left;margin-bottom:12px;">
+          <label class="form-label" style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+            <i class="fa-solid fa-wallet" style="color:#0F2A5C;font-size:12px;"></i>
+            ${isGider?'Hangi hesap / kart':'Hangi hesaba'}
+          </label>
+          <select id="tx-account" class="form-select">${opts}</select>
+          <div id="tx-account-hint" style="font-size:11px;color:#7B8A9E;margin-top:6px;line-height:1.4;padding:6px 8px;background:var(--surface2);border-radius:6px;"></div>
+        </div>
+      `;
+    }
+
+    function updateHint(select, type) {
+      const a = AM.getAccount(select.value);
+      const hint = document.getElementById('tx-account-hint');
+      if (!a || !hint) return;
+      const avail = AM.getAvailableLimit(a);
+      const bal = AM.getBalance(a);
+      if (a.type === 'credit_card') {
+        hint.innerHTML = `<i class="fa-solid fa-credit-card" style="color:#B91C1C;"></i> 
+          Borç: <b>${fmt(a.debt||0)}</b> · Kullanılabilir limit: <b style="color:#047857;">${fmt(avail)}</b>`;
+      } else if (a.type === 'checking' || a.type === 'overdraft') {
+        const kmh = a.overdraftLimit > 0 ? ` · KMH: ${fmt(a.overdraftLimit)}` : '';
+        hint.innerHTML = `<i class="fa-solid fa-building-columns" style="color:#0369A1;"></i> 
+          Bakiye: <b style="color:${bal<0?'#B91C1C':'#047857'};">${fmt(bal)}</b>${kmh} · Kullanılabilir: <b>${fmt(avail)}</b>`;
+      } else if (a.type === 'cash') {
+        hint.innerHTML = `<i class="fa-solid fa-money-bill-wave" style="color:#047857;"></i> 
+          Nakit: <b>${fmt(bal)}</b>`;
+      }
+    }
+
+    /* ═══════════════ TUTAR OKUMA ═══════════════ */
+    function readAmount(popup) {
+      if (!popup) return 0;
+      const ids = ['tx-amount','amount','tutar','miktar','fAmt','amountInput','tutarInput'];
+      for (const id of ids) {
+        const el = popup.querySelector('#' + id);
+        if (el) {
+          const v = parseFloat(String(el.value).replace(',', '.'));
+          if (!isNaN(v) && v > 0) return v;
+        }
+      }
+      const inputs = popup.querySelectorAll('input[type="number"]');
+      for (const inp of inputs) {
+        if (inp.closest('.fuel-panel') && !inp.closest('.fuel-panel').classList.contains('open')) continue;
+        if (inp.id === 'tx-account') continue;
+        const v = parseFloat(String(inp.value).replace(',', '.'));
+        if (!isNaN(v) && v > 0) return v;
+      }
+      return 0;
+    }
+
+    /* ═══════════════ SWAL HOOK ═══════════════ */
+    let _origSwal = null;
+    function installSwalHook() {
+      if (typeof Swal === 'undefined') { setTimeout(installSwalHook, 300); return; }
+      if (_origSwal) return;
+      _origSwal = Swal.fire.bind(Swal);
+
+      Swal.fire = function(opts) {
+        if (!opts || typeof opts !== 'object') return _origSwal(opts);
+
+        const title = String(opts.title || '').toLowerCase();
+        const html = String(opts.html || '');
+        const isGider = /\bgider\b|harcama|expense/i.test(title);
+        const isGelir = /\bgelir\b|kazanç|income/i.test(title);
+        if (!isGider && !isGelir) return _origSwal(opts);
+        if (!/<input|<select/i.test(html)) return _origSwal(opts);
+        if (html.indexOf('id="tx-account"') !== -1) return _origSwal(opts);
+
+        const type = isGider ? 'gider' : 'gelir';
+        log('Form yakalandı:', type, '| Başlık:', title);
+
+        const selector = buildAccountSelector(type);
+        const origDidOpen = opts.didOpen;
+        const origPreConfirm = opts.preConfirm;
+
+        let capturedAccountId = null;
+        let capturedAmount = 0;
+
+        const newOpts = Object.assign({}, opts, {
+          html: selector + html,
+          didOpen: function(popup) {
+            const sel = popup.querySelector('#tx-account');
+            if (sel) {
+              updateHint(sel, type);
+              sel.addEventListener('change', () => updateHint(sel, type));
+            }
+            if (typeof origDidOpen === 'function') origDidOpen.call(this, popup);
+          },
+          preConfirm: function() {
+            const popup = Swal.getPopup();
+            capturedAccountId = popup?.querySelector('#tx-account')?.value || null;
+            capturedAmount = readAmount(popup);
+            log('PreConfirm → hesap:', capturedAccountId, '| tutar:', capturedAmount);
+            if (typeof origPreConfirm === 'function') {
+              return origPreConfirm.apply(this, arguments);
+            }
+            return undefined;
+          }
+        });
+
+        return _origSwal(newOpts).then(result => {
+          if (!result.isConfirmed) return result;
+          if (capturedAccountId && capturedAmount > 0) {
+            log('Uygulanıyor:', type, capturedAmount, '→', capturedAccountId);
+            const r = type === 'gider'
+              ? AM.applyExpense(capturedAccountId, capturedAmount)
+              : AM.applyIncome(capturedAccountId, capturedAmount);
+            if (!r.ok) {
+              warn('Hesap uygulanamadı:', r.msg);
+              setTimeout(() => _origSwal.call(Swal, {
+                icon: 'warning', title: 'Hesap güncellenemedi',
+                text: r.msg, confirmButtonColor: '#0F2A5C'
+              }), 100);
+            } else {
+              toast(type === 'gider'
+                ? `${fmt(capturedAmount)} hesaptan düşüldü`
+                : `${fmt(capturedAmount)} hesaba eklendi`);
+            }
+          }
+          return result;
+        });
+      };
+      log('✓ Swal hook kuruldu');
+    }
+
+    /* ═══════════════ STORAGE HOOK — Silme yakalama ═══════════════ */
+    let _origSetItem = null;
+    let _isInternal = false;
+
+    function installStorageHook() {
+      if (_origSetItem) return;
+      _origSetItem = Storage.prototype.setItem;
+
+      Storage.prototype.setItem = function(key, value) {
+        if (_isInternal) return _origSetItem.call(this, key, value);
+        if (key === 'ebha_accounts_v1') return _origSetItem.call(this, key, value);
+
+        try {
+          const oldRaw = this.getItem(key);
+          if (oldRaw && value && oldRaw !== value) {
+            const oldData = JSON.parse(oldRaw);
+            const newData = JSON.parse(value);
+            detectDeleted(oldData, newData);
+          }
+        } catch(e) {}
+        return _origSetItem.call(this, key, value);
+      };
+      log('✓ Storage hook kuruldu');
+    }
+
+    function collectTxs(obj, depth = 0) {
+      if (depth > 6 || !obj || typeof obj !== 'object') return [];
+      const out = [];
+      if (Array.isArray(obj)) {
+        const isTxList = obj.length > 0 && obj.every(it =>
+          it && typeof it === 'object' &&
+          (it.tip || it.type || it.tur) &&
+          (it.tutar !== undefined || it.amount !== undefined || it.miktar !== undefined || it.value !== undefined)
+        );
+        if (isTxList) {
+          out.push(...obj);
+        } else {
+          obj.forEach(v => { if (v && typeof v === 'object') out.push(...collectTxs(v, depth+1)); });
+        }
+      } else {
+        Object.values(obj).forEach(v => out.push(...collectTxs(v, depth+1)));
+      }
+      return out;
+    }
+
+    function detectDeleted(oldData, newData) {
+      const oldTxs = collectTxs(oldData);
+      const newTxs = collectTxs(newData);
+      const newIds = new Set();
+      newTxs.forEach(t => { if (t.id) newIds.add(String(t.id)); });
+
+      oldTxs.forEach(tx => {
+        if (!tx.id || newIds.has(String(tx.id))) return;
+        const accId = tx.accountId || tx.accId || tx.account_id || tx.hesapId;
+        if (!accId) return;
+        const amt = Number(tx.tutar ?? tx.amount ?? tx.miktar ?? tx.value) || 0;
+        if (amt <= 0) return;
+        const tip = tx.tip || tx.type || tx.tur;
+        if (tip === 'gider' || tip === 'expense') {
+          const r = AM.revertExpense(accId, amt);
+          if (r.ok) { log('↩ Silinen gider iade:', fmt(amt)); toast(`${fmt(amt)} iade edildi`); }
+        } else if (tip === 'gelir' || tip === 'income') {
+          const r = AM.revertIncome(accId, amt);
+          if (r.ok) { log('↩ Silinen gelir düşüldü:', fmt(amt)); toast(`${fmt(amt)} geri alındı`); }
+        }
+      });
+    }
+
+    /* ═══════════════ INIT ═══════════════ */
+    installSwalHook();
+    installStorageHook();
+
+    log('✓✓✓ Entegre sistem HAZIR');
+    log('▸ Gelir/gider formlarına hesap seçici otomatik eklenecek');
+    log('▸ Silinen işlemler otomatik iade edilecek');
+  });
+})();
+</script>
 </script>
 </body>
 </html>
