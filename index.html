@@ -3917,7 +3917,7 @@ input[type="month"].form-input,
 <!-- ═══════════════════════════════════════════════════════════════
      EBHA NAV FIX v2 — Kalıcı (Sayfa Yenilemelerinde de Çalışır)
      ═══════════════════════════════════════════════════════════════ -->
-<script>
+
 (function(){
   'use strict';
   var log = function(msg){ console.log('%c[NAV-FIX]', 'color:#047857;font-weight:bold', msg); };
@@ -6951,6 +6951,13 @@ const App = {
   async loadPage(name) {
   this.currentPage = name;
   const titles = { dashboard: 'Dashboard', islemler: 'İşlemler', borcalacak: 'Borç & Alacak', gorevler: 'Görevler', rapor: 'Rapor', arsiv: 'Arşiv' };
+    /* Hesaplar sayfasından dönüşte görünürlükleri geri aç */
+  const _pa = document.getElementById('page-accounts');
+  if (_pa) _pa.style.display = 'none';
+  const _vw = document.getElementById('view');
+  if (_vw) _vw.style.display = '';
+  const _pt = document.getElementById('page-title');
+  if (_pt) _pt.style.display = '';
   document.getElementById('page-title').textContent = titles[name] || name;
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === name));
   document.getElementById('view').innerHTML = '<div class="spinner-wrap"><div class="spinner"></div></div>';
@@ -7115,8 +7122,8 @@ async renderDashboard() {
           </div>
 
           ${state.araclar.map(v => {
-            const yagKm = kmAktif.find(k => k.vid === v.id && !k.tip);   // yağ bakımı
-            const digerKm = kmAktif.filter(k => k.vid === v.id && k.tip); // lastik/balata/akü
+            const yagKm = kmAktif.find(k => k.vid === v.id && k.tip === 'Yağ Bakımı');
+            const digerKm = kmAktif.filter(k => k.vid === v.id && k.tip !== 'Yağ Bakımı');
             const km = yagKm;   // eski "km" değişkeni yağ bakımı demek
             const tarihler = araclar.filter(a => a.vid === v.id);
             return `
@@ -15723,8 +15730,7 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
    ═══════════════════════════════════════════════════════════════ */
 (function() {
   'use strict';
-  if (window.__ebhaAccountsLoaded) return;
-  window.__ebhaAccountsLoaded = true;
+  return; /* v6.2 devre dışı — v6.3 kullanılıyor */
 
   /* ═══ 1. ACCOUNT MANAGER ═══ */
   const KEY = 'ebha_accounts_v1';
@@ -16993,7 +16999,7 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   /* ═══ SAYFA GÖSTER ═══ */
   function showPage() {
     // Bilinen sayfa div'lerini gizle
-    document.querySelectorAll('[id^="page-"], #main-content > div').forEach(el => {
+    document.querySelectorAll('#main-content > div').forEach(el => {
       if (el.id !== 'page-accounts') el.style.display = 'none';
     });
     const pg = document.getElementById('page-accounts');
@@ -17051,7 +17057,7 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     });
 
     // Swal hook (gider/gelir formları)
-    setTimeout(hookSwal, 500);
+    /* hook devre dışı — v7 yapıyor */
   });
 
   /* ═══ GİDER/GELİR FORMUNA HESAP SEÇİCİ ═══ */
@@ -17127,12 +17133,7 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   }
 })();
 
-<!-- ═══════════════════════════════════════════════════════════════
-     EBHA ENTEGRE v7 — Gelir/Gider ↔ Hesap Otomatik Bağlantı
-     - Gelir/gider formuna otomatik hesap seçici ekler
-     - Kaydedince bakiye günceller
-     - Silinince otomatik iade eder
-     ═══════════════════════════════════════════════════════════════ -->
+
 (function() {
   'use strict';
   const log = (...a) => console.log('%c[EBHA-ENT]', 'color:#047857;font-weight:bold', ...a);
