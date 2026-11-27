@@ -3920,9 +3920,19 @@ input[type="month"].form-input,
   'use strict';
   var log = function(msg){ console.log('%c[NAV-FIX]', 'color:#047857;font-weight:bold', msg); };
 
-  function install() {
+var _navInstallTries = 0;
+function install() {
     var btn = document.querySelector('.nav-btn[data-page="accounts"]');
-    if (!btn) { setTimeout(install, 300); return; }
+    if (!btn) {
+      /* ✅ Max 10 deneme = 3 saniye. Sonra pes et. */
+      if (++_navInstallTries < 10) {
+        setTimeout(install, 300);
+      } else {
+        log('⚠️ accounts butonu bulunamadı, vazgeçildi');
+      }
+      return;
+    }
+    _navInstallTries = 0;  // ✅ Bulunca sıfırla
     if (btn.__navFixed) { log('✓ Zaten kurulu'); return; }
 
     // Butonu klonla → eski listener'lar temizlenir
@@ -4313,6 +4323,7 @@ const state = {
 };
 
 async function loadAllData() {
+    _suppressBroadcast = true;    // ✅ Baştan sustur
   try {
     state.gelirler       = await dbGetAll('gelirler');
     state.giderler       = await dbGetAll('giderler');
@@ -4404,8 +4415,11 @@ if (storedKatVer < KAT_VERSION) {
     }
 
     const logs = await dbGetAll('logs');
-    state.logs = logs.sort((a, b) => b.timestamp > a.timestamp ? 1 : -1);
-
+    state.logs = logs.sort((a, b) => {
+      if (b.timestamp > a.timestamp) return 1;
+      if (b.timestamp < a.timestamp) return -1;
+      return 0;
+    });
     const backs = await dbGetAll('backups');
     state.backups = backs.sort((a, b) => b.createdAt > a.createdAt ? 1 : -1);
 
@@ -5027,20 +5041,26 @@ sonIslemler() {
 
 
   /* 3. Cash Flow Waterfall */
-  waterfallData(range) {
-    const gelir = this._toplamGelirTum(range);
-    const gider = this._toplamGiderTum(range);
-    const net = gelir - gider;
+waterfallData(range) {
+  const gelir = this._toplamGelirTum(range);
+  const gider = this._toplamGiderTum(range);
+  const net = gelir - gider;
 
-    const steps = [
-      { label: 'Sıfır', start: 0, end: 0, display: 0, type: 'total' },
-      { label: 'Gelir', start: 0, end: gelir, display: gelir, type: 'increase' },
-      { label: 'Gider', start: Math.max(0, net), end: gelir, display: -gider, type: 'decrease' },
-      { label: 'Net', start: 0, end: net, display: net, type: 'result' }
-    ];
+  /* Gider barı: gelir çizgisinden aşağı inen blok */
+  const giderStart = net >= 0 ? net : -Math.abs(net);  // negatifse 0'ın altına in
+  const giderEnd   = gelir;
 
-    return { steps, gelir, gider, net };
-  },
+  const steps = [
+    { label: 'Sıfır', start: 0, end: 0, display: 0, type: 'total' },
+    { label: 'Gelir', start: 0, end: gelir, display: gelir, type: 'increase' },
+    { label: 'Gider', start: Math.min(giderEnd, giderStart), end: Math.max(giderEnd, giderStart),
+      display: -gider, type: 'decrease' },
+    { label: 'Net', start: Math.min(0, net), end: Math.max(0, net),
+      display: net, type: 'result' }
+  ];
+
+  return { steps, gelir, gider, net };
+}
 
   /* 4. Kategori Yarışı — 6 aylık kategori trendleri */
   kategoriTrend(aySayisi = 6) {
@@ -5845,10 +5865,10 @@ async borcEkle(tip, kisiAdi, miktar, birim, tarih, aciklama, vadeTarihi) {
     });
 
     /* 🆕 Birleştirme — ID bazlı dedupe */
-    const _birlestir = (a, b) => {
-      const seen = new Set((a || []).map(x => x.id));
-      return [...(a || []), ...(b || []).filter(x => !seen.has(x.id))];
-    };
+const _birlestir = (a, b) => {
+  const seen = new Set((a || []).map(x => String(x.id)));
+  return [...(a || []), ...(b || []).filter(x => !seen.has(String(x.id)))];
+};
     const mergedGelirler = _birlestir(mevcutArsiv?.gelirler, aGelir);
     const mergedGiderler = _birlestir(mevcutArsiv?.giderler, aGider);
     const mergedBorclar  = _birlestir(mevcutArsiv?.borcalacaklar, aBorcalacaklar);
@@ -11184,6 +11204,7 @@ if (overdue) {
     try {
       return await this._manualArchiveInternal(targetKey);
     } finally {
+          _suppressBroadcast = false; // ✅ Sonda aç
       this._archivingLock = false;
     }
   },
