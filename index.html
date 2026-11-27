@@ -3879,6 +3879,15 @@ input[type="month"].form-input,
 
 <!-- ═══════════════ CONTENT ═══════════════ -->
 <main id="main-content">
+  <!-- ═══ HESAPLAR SAYFASI ═══ -->
+<div id="page-accounts" class="page-in" style="display:none;">
+  <div id="debt-summary-hero" class="debt-summary-hero"></div>
+  <div class="account-chips" id="account-chips"></div>
+  <div id="accounts-list"></div>
+  <button class="btn btn-primary btn-full mt-8" id="btn-add-account">
+    <i class="fa-solid fa-plus"></i> Yeni Hesap / Kart Ekle
+  </button>
+</div>
   <div id="view">
     <div class="spinner-wrap"><div class="spinner"></div></div>
   </div>
@@ -3897,6 +3906,10 @@ input[type="month"].form-input,
     </button>
     <button class="nav-btn"        data-page="rapor"       onclick="App.loadPage('rapor')"><i class="fas fa-chart-bar"></i><span>Rapor</span></button>
     <button class="nav-btn"        data-page="arsiv"       onclick="App.loadPage('arsiv')"><i class="fas fa-archive"></i><span>Arşiv</span></button>
+    <button class="nav-btn" data-page="accounts">
+  <i class="fa-solid fa-building-columns"></i>
+  <span>Hesaplar</span>
+</button>
   </div>
 </nav>
 
@@ -16468,6 +16481,573 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   }
   // Swal geç yüklenirse diye 2. deneme
   setTimeout(function() { try { init(); } catch(e) {} }, 800);
+})();
+/* ═══════════════════════════════════════════════════════════════
+   🏦 HESAP MODÜLÜ v6.3 — Minimal & Mevcut DOM'a Bağlı
+   ═══════════════════════════════════════════════════════════════ */
+(function() {
+  'use strict';
+
+  /* ═══ Guard: main-content yoksa bekle ═══ */
+  function ready(fn) {
+    if (document.readyState !== 'loading') return setTimeout(fn, 100);
+    document.addEventListener('DOMContentLoaded', () => setTimeout(fn, 100));
+  }
+
+  /* ═══ ACCOUNT MANAGER ═══ */
+  const KEY = 'ebha_accounts_v1';
+  const TYPES = {
+    checking:             { label: 'Vadesiz Hesap',  icon: 'fa-wallet',           color: '#0F2A5C' },
+    overdraft:            { label: 'KMH Hesap',      icon: 'fa-building-columns', color: '#0369A1' },
+    credit_card:          { label: 'Kredi Kartı',    icon: 'fa-credit-card',      color: '#B91C1C' },
+    cash:                 { label: 'Nakit',          icon: 'fa-money-bill-wave',  color: '#047857' },
+    personal_debt:        { label: 'Şahıs Borcu',    icon: 'fa-user-minus',       color: '#92400E' },
+    personal_receivable:  { label: 'Şahıs Alacağı',  icon: 'fa-user-plus',        color: '#047857' },
+  };
+  function read() {
+    try { const r = localStorage.getItem(KEY); if (!r) return { accounts: [] };
+      const p = JSON.parse(r); if (!p.accounts) p.accounts = []; return p;
+    } catch { return { accounts: [] }; }
+  }
+  function write(d) {
+    localStorage.setItem(KEY, JSON.stringify(d));
+    window.dispatchEvent(new CustomEvent('accounts:changed'));
+  }
+  function getAccounts() { return read().accounts; }
+  function getAccount(id) { return getAccounts().find(a => a.id === id); }
+  function upsert(p) {
+    const d = read();
+    if (p.id) {
+      const i = d.accounts.findIndex(a => a.id === p.id);
+      if (i < 0) return { ok: false, msg: 'Bulunamadı' };
+      d.accounts[i] = Object.assign({}, d.accounts[i], p);
+    } else {
+      p.id = 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      p.createdAt = Date.now();
+      d.accounts.push(p);
+    }
+    write(d); return { ok: true };
+  }
+  function remove(id) {
+    const d = read(); d.accounts = d.accounts.filter(a => a.id !== id); write(d); return { ok: true };
+  }
+  function getBalance(a) {
+    if (a.type === 'credit_card') return -(a.debt || 0);
+    if (a.type === 'personal_debt') return -(a.amount || 0);
+    if (a.type === 'personal_receivable') return (a.amount || 0);
+    return a.balance || 0;
+  }
+  function getAvailableLimit(a) {
+    if (a.type === 'credit_card') return (a.limit || 0) - (a.debt || 0);
+    if (a.type === 'checking' || a.type === 'overdraft') return (a.balance || 0) + (a.overdraftLimit || 0);
+    return getBalance(a);
+  }
+  function getUsageRatio(a) {
+    if (a.type === 'credit_card' && a.limit > 0) return (a.debt || 0) / a.limit;
+    if ((a.type === 'checking' || a.type === 'overdraft') && a.overdraftLimit > 0) {
+      return Math.max(0, -(a.balance || 0)) / a.overdraftLimit;
+    }
+    return 0;
+  }
+  function getTotals() {
+    const accs = getAccounts();
+    let bankDebt = 0, personalDebt = 0, personalRec = 0, cashTotal = 0;
+    let totalLimit = 0, totalDebt = 0, available = 0;
+    for (const a of accs) {
+      if (a.type === 'credit_card') {
+        totalLimit += a.limit || 0; totalDebt += a.debt || 0;
+        available += (a.limit || 0) - (a.debt || 0);
+        bankDebt += a.debt || 0;
+      } else if (a.type === 'personal_debt') personalDebt += a.amount || 0;
+      else if (a.type === 'personal_receivable') personalRec += a.amount || 0;
+      else if (a.type === 'checking' || a.type === 'overdraft') {
+        if ((a.balance || 0) < 0) bankDebt += Math.abs(a.balance);
+        else cashTotal += a.balance || 0;
+      } else if (a.type === 'cash') cashTotal += a.balance || 0;
+    }
+    return { bankDebt, personalDebt, personalReceivable: personalRec, cashTotal,
+      totalDebt: bankDebt + personalDebt, totalLimit, availableLimit: available,
+      net: personalRec + cashTotal - (bankDebt + personalDebt) };
+  }
+  function applyExpense(accId, amount) {
+    const d = read(); const a = d.accounts.find(x => x.id === accId);
+    if (!a) return { ok: false, msg: 'Hesap yok' };
+    amount = Number(amount) || 0; if (amount <= 0) return { ok: false, msg: 'Geçersiz tutar' };
+    if (a.type === 'credit_card') {
+      if ((a.limit - a.debt) < amount) return { ok: false, msg: 'Limit yetersiz' };
+      a.debt = (a.debt || 0) + amount;
+    } else if (a.type === 'checking' || a.type === 'overdraft') {
+      const nb = (a.balance || 0) - amount;
+      if (nb < -(a.overdraftLimit || 0)) return { ok: false, msg: 'KMH yetersiz' };
+      a.balance = nb;
+    } else if (a.type === 'cash') {
+      if ((a.balance || 0) < amount) return { ok: false, msg: 'Nakit yetersiz' };
+      a.balance -= amount;
+    } else return { ok: false, msg: 'Kullanılamaz' };
+    write(d); return { ok: true };
+  }
+  function applyIncome(accId, amount) {
+    const d = read(); const a = d.accounts.find(x => x.id === accId);
+    if (!a) return { ok: false, msg: 'Hesap yok' };
+    amount = Number(amount) || 0; if (amount <= 0) return { ok: false, msg: 'Geçersiz' };
+    if (a.type === 'credit_card') a.debt = Math.max(0, (a.debt || 0) - amount);
+    else if (a.type === 'checking' || a.type === 'overdraft' || a.type === 'cash') a.balance = (a.balance || 0) + amount;
+    else return { ok: false, msg: 'Kullanılamaz' };
+    write(d); return { ok: true };
+  }
+  function payCardDebt({ sourceId, targetId, amount }) {
+    const d = read();
+    const src = d.accounts.find(a => a.id === sourceId);
+    const tgt = d.accounts.find(a => a.id === targetId);
+    if (!src || !tgt || tgt.type !== 'credit_card') return { ok: false, msg: 'Hesap yok' };
+    amount = Number(amount) || 0; if (amount <= 0) return { ok: false, msg: 'Tutar geçersiz' };
+    if (amount > (tgt.debt || 0)) return { ok: false, msg: 'Borçtan büyük olamaz' };
+    if (src.type === 'checking' || src.type === 'overdraft') {
+      const nb = (src.balance || 0) - amount;
+      if (nb < -(src.overdraftLimit || 0)) return { ok: false, msg: 'Kaynak yetersiz' };
+      src.balance = nb;
+    } else if (src.type === 'cash') {
+      if ((src.balance || 0) < amount) return { ok: false, msg: 'Nakit yetersiz' };
+      src.balance -= amount;
+    } else return { ok: false, msg: 'Kaynak uygun değil' };
+    tgt.debt = (tgt.debt || 0) - amount;
+    write(d); return { ok: true };
+  }
+
+  const AccountManager = {
+    TYPES, getAccounts, getAccount, upsert, remove,
+    getBalance, getAvailableLimit, getUsageRatio, getTotals,
+    applyExpense, applyIncome, payCardDebt,
+    revertExpense: applyIncome, revertIncome: applyExpense,
+  };
+  window.AccountManager = AccountManager;
+
+  /* ═══ YARDIMCILAR ═══ */
+  function fmtTRY(n) {
+    return new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n) || 0) + ' ₺';
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function toast(msg) {
+    if (typeof window.toast === 'function') return window.toast(msg);
+    if (typeof window.showToast === 'function') return window.showToast(msg);
+    const t = document.createElement('div');
+    t.textContent = msg;
+    t.style.cssText = 'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#0B1527;color:#fff;padding:10px 20px;border-radius:40px;font-size:13px;z-index:9999;box-shadow:0 12px 32px rgba(0,0,0,.2);';
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 2400);
+  }
+
+  /* ═══ RENDER ═══ */
+  let _accFilter = 'all';
+
+  function renderSummary() {
+    const el = document.getElementById('debt-summary-hero');
+    if (!el) return;
+    const t = AccountManager.getTotals();
+    const sign = t.net >= 0 ? 'pos' : 'neg';
+    const label = t.net >= 0 ? 'NET VARLIK' : 'NET BORÇ';
+    el.innerHTML =
+      '<div class="debt-summary-title">' + label + '</div>' +
+      '<div class="debt-summary-total ' + sign + '">' + fmtTRY(Math.abs(t.net)) + '</div>' +
+      '<div class="debt-breakdown">' +
+        '<div class="debt-breakdown-item"><div class="debt-breakdown-label">Banka</div>' +
+          '<div class="debt-breakdown-value bank">' + fmtTRY(t.bankDebt) + '</div></div>' +
+        '<div class="debt-breakdown-item"><div class="debt-breakdown-label">Şahıs</div>' +
+          '<div class="debt-breakdown-value person">' + fmtTRY(t.personalDebt) + '</div></div>' +
+      '</div>' +
+      '<div class="debt-summary-net">' +
+        '<span>Toplam: <strong class="neg">' + fmtTRY(t.totalDebt) + '</strong></span>' +
+        '<span>Alacak: <strong class="pos">' + fmtTRY(t.personalReceivable) + '</strong></span>' +
+      '</div>';
+  }
+  function renderChips() {
+    const el = document.getElementById('account-chips');
+    if (!el) return;
+    const chips = [
+      { id: 'all', label: 'Tümü' }, { id: 'bank', label: 'Vadesiz/KMH' },
+      { id: 'card', label: 'Kredi Kartları' }, { id: 'personal', label: 'Şahıs' },
+      { id: 'cash', label: 'Nakit' },
+    ];
+    el.innerHTML = chips.map(c =>
+      '<button class="chip ' + (_accFilter === c.id ? 'active' : '') + '" data-filter="' + c.id + '">' + c.label + '</button>'
+    ).join('');
+    el.querySelectorAll('.chip').forEach(btn => {
+      btn.addEventListener('click', () => { _accFilter = btn.dataset.filter; renderChips(); renderList(); });
+    });
+  }
+  function passes(a) {
+    if (_accFilter === 'all') return true;
+    if (_accFilter === 'bank') return a.type === 'checking' || a.type === 'overdraft';
+    if (_accFilter === 'card') return a.type === 'credit_card';
+    if (_accFilter === 'personal') return a.type === 'personal_debt' || a.type === 'personal_receivable';
+    if (_accFilter === 'cash') return a.type === 'cash';
+    return true;
+  }
+  function renderCard(a) {
+    const T = AccountManager.TYPES[a.type] || AccountManager.TYPES.checking;
+    const balance = AccountManager.getBalance(a);
+    const available = AccountManager.getAvailableLimit(a);
+    const usagePct = Math.round(AccountManager.getUsageRatio(a) * 100);
+    const uCls = usagePct >= 80 ? 'high' : usagePct >= 50 ? 'medium' : 'low';
+
+    let metrics = '';
+    if (a.type === 'credit_card') {
+      metrics = '<div class="account-metric"><div class="account-metric-label">Borç</div>' +
+        '<div class="account-metric-value red">' + fmtTRY(a.debt || 0) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">Limit</div>' +
+        '<div class="account-metric-value">' + fmtTRY(a.limit || 0) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">Kullanılabilir</div>' +
+        '<div class="account-metric-value green">' + fmtTRY(available) + '</div></div>';
+    } else if (a.type === 'checking' || a.type === 'overdraft') {
+      metrics = '<div class="account-metric"><div class="account-metric-label">Bakiye</div>' +
+        '<div class="account-metric-value ' + (balance < 0 ? 'red' : 'blue') + '">' + fmtTRY(balance) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">KMH</div>' +
+        '<div class="account-metric-value">' + fmtTRY(a.overdraftLimit || 0) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">Kullanılabilir</div>' +
+        '<div class="account-metric-value ' + (available < 0 ? 'red' : 'green') + '">' + fmtTRY(available) + '</div></div>';
+    } else if (a.type === 'cash') {
+      metrics = '<div class="account-metric" style="grid-column:span 3;">' +
+        '<div class="account-metric-label">Bakiye</div>' +
+        '<div class="account-metric-value blue">' + fmtTRY(a.balance || 0) + '</div></div>';
+    } else {
+      const isDebt = a.type === 'personal_debt';
+      metrics = '<div class="account-metric" style="grid-column:span 2;">' +
+        '<div class="account-metric-label">' + (isDebt ? 'Borç' : 'Alacak') + '</div>' +
+        '<div class="account-metric-value ' + (isDebt ? 'amber' : 'green') + '">' + fmtTRY(a.amount || 0) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">Vade</div>' +
+        '<div class="account-metric-value" style="font-size:11px;">' + (a.dueDate || '—') + '</div></div>';
+    }
+
+    let usageHTML = '';
+    if (a.type === 'credit_card' || ((a.type === 'checking' || a.type === 'overdraft') && a.overdraftLimit > 0)) {
+      usageHTML = '<div class="account-usage"><div class="account-usage-head"><span>Kullanım</span><span>%' + usagePct + '</span></div>' +
+        '<div class="account-usage-track"><div class="account-usage-bar ' + uCls + '" style="width:' + Math.min(usagePct, 100) + '%;"></div></div></div>';
+    }
+    let warnHTML = '';
+    if (a.type === 'credit_card' && usagePct >= 80)
+      warnHTML = '<div class="account-warn"><i class="fa-solid fa-triangle-exclamation"></i> Limit yüksek (%' + usagePct + ')</div>';
+    if ((a.type === 'checking' || a.type === 'overdraft') && balance < 0)
+      warnHTML = '<div class="account-warn amber"><i class="fa-solid fa-circle-info"></i> Eksi: ' + fmtTRY(Math.abs(balance)) + '</div>';
+    let payHTML = '';
+    if (a.type === 'credit_card' && (a.debt || 0) > 0)
+      payHTML = '<button class="account-pay-btn" data-pay="' + a.id + '"><i class="fa-solid fa-money-bill-transfer"></i> Borç Öde</button>';
+
+    const sub = a.type === 'credit_card'
+      ? (a.bank || '') + ' ' + (a.last4 ? '•••• ' + a.last4 : '') + ' · K:' + (a.statementDay || '—') + ' · Ö:' + (a.dueDay || '—')
+      : (a.bank || '') + ' ' + (a.iban ? '· ' + a.iban.slice(-4) : '');
+
+    return '<div class="account-card t-' + a.type + '">' +
+      '<div class="account-head">' +
+        '<div class="account-icon" style="background:' + T.color + ';"><i class="fa-solid ' + (a.icon || T.icon) + '"></i></div>' +
+        '<div class="account-info"><div class="account-name">' + esc(a.name || 'İsimsiz') + '</div>' +
+          '<div class="account-sub">' + esc(sub.trim()) + '</div></div>' +
+        '<div class="account-actions">' +
+          '<button class="account-action-btn edit" data-edit="' + a.id + '"><i class="fa-solid fa-pen"></i></button>' +
+          '<button class="account-action-btn del" data-del="' + a.id + '"><i class="fa-solid fa-trash"></i></button>' +
+        '</div></div>' +
+      '<div class="account-metrics">' + metrics + '</div>' +
+      usageHTML + warnHTML + payHTML + '</div>';
+  }
+  function renderList() {
+    const el = document.getElementById('accounts-list');
+    if (!el) return;
+    const accs = AccountManager.getAccounts().filter(passes);
+    if (!accs.length) {
+      el.innerHTML = '<div class="empty-state"><i class="fa-solid fa-wallet"></i>' +
+        '<p>Henüz hesap/kart yok.<br>Yukarıdaki butonla başla.</p></div>';
+      return;
+    }
+    el.innerHTML = accs.map(renderCard).join('');
+    el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); openForm(b.dataset.edit); }));
+    el.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); confirmDel(b.dataset.del); }));
+    el.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); openPay(b.dataset.pay); }));
+  }
+  function renderPage() { renderSummary(); renderChips(); renderList(); }
+  window.renderAccountsPage = renderPage;
+
+  /* ═══ FORM MODAL ═══ */
+  function openForm(accountId) {
+    if (typeof Swal === 'undefined') { toast('SweetAlert yüklenmedi'); return; }
+    const existing = accountId ? AccountManager.getAccount(accountId) : null;
+    const isEdit = !!existing;
+    let selType = existing ? existing.type : 'checking';
+
+    function buildHTML(type, d) {
+      d = d || {};
+      let f = '';
+      if (type === 'credit_card') {
+        f = '<div class="acc-form-row"><div class="acc-form-field"><label class="acc-form-label">Banka</label>' +
+            '<input class="acc-form-input" id="f-bank" value="' + esc(d.bank || '') + '" placeholder="Garanti…"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">Son 4</label>' +
+            '<input class="acc-form-input" id="f-last4" value="' + esc(d.last4 || '') + '" maxlength="4"></div></div>' +
+          '<div class="acc-form-row"><div class="acc-form-field"><label class="acc-form-label">Limit (₺)</label>' +
+            '<input class="acc-form-input" id="f-limit" type="number" step="0.01" value="' + (d.limit || '') + '"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">Borç (₺)</label>' +
+            '<input class="acc-form-input" id="f-debt" type="number" step="0.01" value="' + (d.debt || '') + '"></div></div>' +
+          '<div class="acc-form-row"><div class="acc-form-field"><label class="acc-form-label">Kesim Günü</label>' +
+            '<input class="acc-form-input" id="f-statementDay" type="number" min="1" max="28" value="' + (d.statementDay || '') + '"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">Son Ödeme</label>' +
+            '<input class="acc-form-input" id="f-dueDay" type="number" min="1" max="28" value="' + (d.dueDay || '') + '"></div></div>';
+      } else if (type === 'checking' || type === 'overdraft') {
+        f = '<div class="acc-form-row"><div class="acc-form-field"><label class="acc-form-label">Banka</label>' +
+            '<input class="acc-form-input" id="f-bank" value="' + esc(d.bank || '') + '"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">IBAN</label>' +
+            '<input class="acc-form-input" id="f-iban" value="' + esc(d.iban || '') + '"></div></div>' +
+          '<div class="acc-form-row"><div class="acc-form-field"><label class="acc-form-label">Bakiye (₺)</label>' +
+            '<input class="acc-form-input" id="f-balance" type="number" step="0.01" value="' + (d.balance || '') + '"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">KMH Limiti (₺)</label>' +
+            '<input class="acc-form-input" id="f-overdraftLimit" type="number" step="0.01" value="' + (d.overdraftLimit || '') + '"></div></div>' +
+          '<div class="acc-form-hint"><i class="fa-solid fa-info-circle"></i> KMH varsa bakiye eksiye düşebilir.</div>';
+      } else if (type === 'cash') {
+        f = '<div class="acc-form-field"><label class="acc-form-label">Nakit (₺)</label>' +
+            '<input class="acc-form-input" id="f-balance" type="number" step="0.01" value="' + (d.balance || '') + '"></div>';
+      } else {
+        f = '<div class="acc-form-row"><div class="acc-form-field"><label class="acc-form-label">Tutar (₺)</label>' +
+            '<input class="acc-form-input" id="f-amount" type="number" step="0.01" value="' + (d.amount || '') + '"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">Vade</label>' +
+            '<input class="acc-form-input" id="f-dueDate" type="date" value="' + (d.dueDate || '') + '"></div></div>' +
+          '<div class="acc-form-field"><label class="acc-form-label">Açıklama</label>' +
+            '<input class="acc-form-input" id="f-note" value="' + esc(d.note || '') + '"></div>';
+      }
+      const btns = Object.keys(AccountManager.TYPES).map(k => {
+        const v = AccountManager.TYPES[k];
+        return '<button type="button" class="acc-type-btn ' + (k === type ? 'active' : '') + '" data-type="' + k + '"><i class="fa-solid ' + v.icon + '"></i> ' + v.label + '</button>';
+      }).join('');
+      const nl = (type === 'personal_debt' || type === 'personal_receivable') ? 'Kişi Adı' : 'Ad';
+      return '<div class="acc-form"><div class="acc-form-field"><label class="acc-form-label">Tür</label>' +
+        '<div class="acc-type-grid">' + btns + '</div></div>' +
+        '<div class="acc-form-field"><label class="acc-form-label">' + nl + '</label>' +
+        '<input class="acc-form-input" id="f-name" value="' + esc(d.name || '') + '"></div>' +
+        '<div id="type-fields">' + f + '</div></div>';
+    }
+    function collect(popup) {
+      function v(id) { const e = popup.querySelector('#' + id); return e ? e.value.trim() : ''; }
+      function n(id) { const x = parseFloat(v(id)); return isNaN(x) ? 0 : x; }
+      const base = { type: selType, name: v('f-name') };
+      if (selType === 'credit_card') Object.assign(base, {
+        bank: v('f-bank'), last4: v('f-last4'), limit: n('f-limit'), debt: n('f-debt'),
+        statementDay: parseInt(v('f-statementDay')) || null, dueDay: parseInt(v('f-dueDay')) || null,
+      });
+      else if (selType === 'checking' || selType === 'overdraft') Object.assign(base, {
+        bank: v('f-bank'), iban: v('f-iban'), balance: n('f-balance'), overdraftLimit: n('f-overdraftLimit'),
+      });
+      else if (selType === 'cash') base.balance = n('f-balance');
+      else Object.assign(base, { amount: n('f-amount'), dueDate: v('f-dueDate') || null, note: v('f-note') });
+      return base;
+    }
+    function bind(popup) {
+      popup.querySelectorAll('.acc-type-btn').forEach(b => b.addEventListener('click', () => {
+        selType = b.dataset.type;
+        const d = collect(popup);
+        popup.querySelector('.swal2-html-container').innerHTML = buildHTML(selType, d);
+        bind(popup);
+      }));
+    }
+    Swal.fire({
+      title: isEdit ? 'Düzenle' : 'Yeni Hesap / Kart',
+      html: buildHTML(selType, existing),
+      showCancelButton: true, confirmButtonText: isEdit ? 'Kaydet' : 'Ekle', cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C', cancelButtonColor: '#7B8A9E',
+      focusConfirm: false, width: 'min(520px, calc(100vw - 20px))',
+      didOpen: bind,
+      preConfirm: () => {
+        const d = collect(Swal.getPopup());
+        if (!d.name) { Swal.showValidationMessage('İsim zorunlu'); return false; }
+        if (d.type === 'credit_card' && (!d.limit || d.debt > d.limit)) { Swal.showValidationMessage('Limit/Borç hatalı'); return false; }
+        if (isEdit) d.id = existing.id;
+        return d;
+      }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      AccountManager.upsert(r.value);
+      renderPage();
+      toast(isEdit ? 'Güncellendi' : 'Eklendi');
+    });
+  }
+
+  function confirmDel(id) {
+    const a = AccountManager.getAccount(id);
+    if (!a) return;
+    Swal.fire({
+      icon: 'warning', title: 'Sil?', html: '<strong>' + esc(a.name) + '</strong> silinecek.',
+      showCancelButton: true, confirmButtonText: 'Sil', cancelButtonText: 'Vazgeç', confirmButtonColor: '#B91C1C'
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      AccountManager.remove(id); renderPage(); toast('Silindi');
+    });
+  }
+
+  function openPay(cardId) {
+    const tgt = AccountManager.getAccount(cardId);
+    if (!tgt) return;
+    const srcs = AccountManager.getAccounts().filter(a =>
+      a.id !== cardId && (a.type === 'checking' || a.type === 'overdraft' || a.type === 'cash'));
+    if (!srcs.length) {
+      Swal.fire({ icon: 'info', title: 'Kaynak Yok', text: 'Önce bir vadesiz/KMH/nakit hesabı ekle.' });
+      return;
+    }
+    const opts = srcs.map(s => '<option value="' + s.id + '">' + esc(s.name) + ' (' + fmtTRY(AccountManager.getAvailableLimit(s)) + ')</option>').join('');
+    Swal.fire({
+      title: 'Borç Öde',
+      html: '<div class="pay-modal-info"><div><div class="pay-modal-info-label">Kart</div>' +
+        '<div class="pay-modal-info-value">' + esc(tgt.name) + '</div></div>' +
+        '<div style="text-align:right;"><div class="pay-modal-info-label">Borç</div>' +
+        '<div class="pay-modal-info-value red">' + fmtTRY(tgt.debt || 0) + '</div></div></div>' +
+        '<div style="display:flex;flex-direction:column;gap:12px;text-align:left;">' +
+        '<div><label class="acc-form-label">Kaynak</label><select id="pay-source" class="acc-form-input">' + opts + '</select></div>' +
+        '<div><label class="acc-form-label">Tutar (₺)</label><input id="pay-amount" class="acc-form-input" type="number" step="0.01" value="' + (tgt.debt || '') + '"></div></div>',
+      showCancelButton: true, confirmButtonText: 'Öde', cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C', focusConfirm: false,
+      preConfirm: () => {
+        const s = document.getElementById('pay-source').value;
+        const a = parseFloat(document.getElementById('pay-amount').value);
+        if (!s) { Swal.showValidationMessage('Kaynak seç'); return false; }
+        if (!a || a <= 0) { Swal.showValidationMessage('Tutar gir'); return false; }
+        return { sourceId: s, targetId: cardId, amount: a };
+      }
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      const res = AccountManager.payCardDebt(r.value);
+      if (!res.ok) { Swal.fire('Hata', res.msg, 'error'); return; }
+      renderPage(); toast(fmtTRY(r.value.amount) + ' ödendi');
+    });
+  }
+
+  /* ═══ SAYFA GÖSTER ═══ */
+  function showPage() {
+    // Bilinen sayfa div'lerini gizle
+    document.querySelectorAll('[id^="page-"], #main-content > div').forEach(el => {
+      if (el.id !== 'page-accounts') el.style.display = 'none';
+    });
+    const pg = document.getElementById('page-accounts');
+    if (pg) { pg.style.display = 'block'; pg.classList.add('page-in'); }
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === 'accounts'));
+    const t = document.getElementById('page-title');
+    if (t) t.textContent = 'Hesaplar & Kartlar';
+    renderPage();
+    window.scrollTo(0, 0);
+  }
+
+  /* ═══ INIT ═══ */
+  ready(function() {
+    // Diagnostic
+    console.log('[EBHA] init');
+    console.log('[EBHA] #page-accounts:', !!document.getElementById('page-accounts'));
+    console.log('[EBHA] #main-content:', !!document.getElementById('main-content'));
+    console.log('[EBHA] .nav-inner:', !!document.querySelector('.nav-inner'));
+
+    const pg = document.getElementById('page-accounts');
+    if (!pg) {
+      console.error('[EBHA] KRİTİK: #page-accounts HTML yok! BLOK B-1 eklenmemiş.');
+    }
+
+    // Nav butonu yoksa ekle
+    const nav = document.querySelector('.nav-inner');
+    if (nav && !nav.querySelector('[data-page="accounts"]')) {
+      const b = document.createElement('button');
+      b.className = 'nav-btn';
+      b.dataset.page = 'accounts';
+      b.innerHTML = '<i class="fa-solid fa-building-columns"></i><span>Hesaplar</span>';
+      nav.appendChild(b);
+      console.log('[EBHA] Nav butonu otomatik eklendi');
+    }
+
+    // Nav tıklama yakala
+    document.addEventListener('click', function(e) {
+      const btn = e.target.closest('.nav-btn[data-page="accounts"]');
+      if (!btn) return;
+      e.preventDefault(); e.stopPropagation();
+      showPage();
+    }, true);
+
+    // Ekle butonu
+    const addBtn = document.getElementById('btn-add-account');
+    if (addBtn && !addBtn.__bound) {
+      addBtn.__bound = true;
+      addBtn.addEventListener('click', () => openForm());
+    }
+
+    // Değişiklik dinleyicisi
+    window.addEventListener('accounts:changed', () => {
+      const p = document.getElementById('page-accounts');
+      if (p && p.style.display !== 'none') renderPage();
+    });
+
+    // Swal hook (gider/gelir formları)
+    setTimeout(hookSwal, 500);
+  });
+
+  /* ═══ GİDER/GELİR FORMUNA HESAP SEÇİCİ ═══ */
+  let _origSwal = null;
+  function hookSwal() {
+    if (typeof Swal === 'undefined' || _origSwal) return;
+    _origSwal = Swal.fire.bind(Swal);
+    Swal.fire = function(opts) {
+      if (!opts || typeof opts !== 'object') return _origSwal(opts);
+      const title = String(opts.title || '').toLowerCase();
+      const html = String(opts.html || '');
+      const isG = /\bgider\b|harcama|expense/i.test(title);
+      const isI = /\bgelir\b|kazanç|income/i.test(title);
+      if (!isG && !isI) return _origSwal(opts);
+      if (!/<input|<select/i.test(html)) return _origSwal(opts);
+      if (html.indexOf('tx-account') !== -1) return _origSwal(opts);
+
+      const selector = '<div class="form-group" style="text-align:left;margin-bottom:10px;">' +
+        '<label class="form-label">Hesap / Kart</label>' +
+        '<select id="tx-account" class="form-select"><option value="">— Seçiniz —</option></select></div>';
+
+      const origDid = opts.didOpen;
+      const origPre = opts.preConfirm;
+      const type = isG ? 'gider' : 'gelir';
+
+      const newOpts = Object.assign({}, opts, {
+        html: selector + html,
+        didOpen: function(popup) {
+          const sel = popup.querySelector('#tx-account');
+          if (sel) {
+            AccountManager.getAccounts().filter(a =>
+              ['checking', 'overdraft', 'credit_card', 'cash'].indexOf(a.type) !== -1
+            ).forEach(a => {
+              const o = document.createElement('option');
+              o.value = a.id;
+              o.textContent = a.name + ' — ' + AccountManager.TYPES[a.type].label;
+              sel.appendChild(o);
+            });
+          }
+          if (typeof origDid === 'function') origDid.call(this, popup);
+        },
+        preConfirm: function() {
+          const popup = Swal.getPopup();
+          const accId = popup ? (popup.querySelector('#tx-account') || {}).value : '';
+          const amt = readAmount(popup);
+          if (typeof origPre === 'function') origPre.apply(this, arguments);
+          // Kayıttan sonra hesaba uygula
+          if (accId && amt > 0) {
+            const r = type === 'gider' ? AccountManager.applyExpense(accId, amt) : AccountManager.applyIncome(accId, amt);
+            if (!r.ok) console.warn('[EBHA]', r.msg);
+            else toast(type === 'gider' ? fmtTRY(amt) + ' gider işlendi' : fmtTRY(amt) + ' gelir işlendi');
+          }
+          return undefined;
+        }
+      });
+      return _origSwal(newOpts);
+    };
+  }
+  function readAmount(popup) {
+    if (!popup) return 0;
+    const ids = ['tx-amount', 'amount', 'tutar', 'miktar'];
+    for (const id of ids) {
+      const el = popup.querySelector('#' + id);
+      if (el) { const v = parseFloat(String(el.value).replace(',', '.')); if (!isNaN(v) && v > 0) return v; }
+    }
+    const inputs = popup.querySelectorAll('input[type="number"]');
+    for (const inp of inputs) {
+      if (inp.closest('.fuel-panel') && !inp.closest('.fuel-panel').classList.contains('open')) continue;
+      const v = parseFloat(String(inp.value).replace(',', '.'));
+      if (!isNaN(v) && v > 0) return v;
+    }
+    return 0;
+  }
 })();
 </script>
 </body>
