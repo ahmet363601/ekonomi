@@ -3639,6 +3639,11 @@ window.addEventListener('unhandledrejection', (e) => {
 /* ─────────────────────────────────────────────
    🛡️ CDN GUARD — kütüphaneler yüklenmeden koda geçme
 ───────────────────────────────────────────── */
+'use strict';
+
+/* ─────────────────────────────────────────────
+   🛡️ CDN GUARD — kütüphaneler yüklenmeden koda geçme
+───────────────────────────────────────────── */
 const _missing = [];
 if (typeof dayjs === 'undefined') _missing.push('dayjs');
 if (typeof Swal === 'undefined') _missing.push('Swal');
@@ -3658,47 +3663,7 @@ if (_missing.length > 0) {
     </div>`;
   throw new Error('CDN libraries failed: ' + _missing.join(', '));
 }
-/* ═══════════════════════════════════════════════════════════════
-   MULTI-TAB SYNC — BroadcastChannel
-   Safari sekmesi + ana ekran uygulaması aynı IndexedDB'yi paylaşır.
-   Bir pencere yazınca diğerleri state'i DB'den tazeler.
-   ═══════════════════════════════════════════════════════════════ */
-const _bc = (typeof BroadcastChannel !== 'undefined')
-  ? new BroadcastChannel('ebha-sync')
-  : null;
 
-/* Yazma sonrası çağır — diğer pencereleri uyar */
-function _broadcastWrite(storeName) {
-  if (_bc) {
-    try { _bc.postMessage({ type: 'write', store: storeName, ts: Date.now() }); } catch (_) {}
-  }
-}
-
-/* Diğer pencerelerden gelen yazma mesajlarını dinle → state'i tazele */
-let _reloadDebounce = null;
-if (_bc) {
-  _bc.onmessage = (e) => {
-    if (!e.data || e.data.type !== 'write') return;
-    clearTimeout(_reloadDebounce);
-    _reloadDebounce = setTimeout(async () => {
-      try {
-        if (typeof loadAllData !== 'function') return;
-        await loadAllData();
-        // Aktif sayfayı sessizce yenile
-        if (typeof App !== 'undefined' && App.currentPage) {
-          const view = document.getElementById('view');
-          if (view && view.querySelector('.spinner-wrap') === null) {
-            // Kullanıcının scroll pozisyonu bozulmasın diye sadece değişimi bildir
-            if (typeof Notifications?.updateBadge === 'function') Notifications.updateBadge();
-            if (typeof App._updateTaskBadge === 'function') App._updateTaskBadge();
-          }
-        }
-      } catch (err) { console.warn('[BC] Reload hatası:', err); }
-    }, 300);
-  };
-}
-
-/* Queue'dan yazma bittikten sonra BroadcastChannel ile duyur */
 /* ─────────────────────────────────────────────
    SERVICE WORKER (optional)
 ───────────────────────────────────────────── */
@@ -4029,14 +3994,22 @@ async function loadAllData() {
     const backs = await dbGetAll('backups');
     state.backups = backs.sort((a, b) => b.createdAt > a.createdAt ? 1 : -1);
 
-      try { state.araclar = await dbGetAll('araclar'); }
-    catch (_) { state.araclar = []; }
-
-    try { state.notifications = await dbGetAll('notifications'); }
-    catch (_) { state.notifications = []; }
-
-    try { state.gorevler = await dbGetAll('gorevler'); }
-    catch (_) { state.gorevler = []; }
+    try {
+      state.araclar = await dbGetAll('araclar');
+      try {
+        state.notifications = await dbGetAll('notifications');
+            /* 🆕 Görevleri yükle */
+    try {
+      state.gorevler = await dbGetAll('gorevler');
+    } catch (_) {
+      state.gorevler = [];
+    }
+      } catch (_) {
+        state.notifications = [];
+      }
+    } catch (_) {
+      state.araclar = [];
+    }
   } catch(e) {
     console.error('Veri yükleme:', e);
     throw e;
@@ -4062,33 +4035,19 @@ async function loadAllData() {
    ═══════════════════════════════════════════════════════════════ */
 
 let _saveChain = Promise.resolve();
-function queueSave(fn, storeName = null) {
-  const result = _saveChain.then(fn).then(r => {
-    if (storeName) _broadcastWrite(storeName);
-    return r;
-  });
+function queueSave(fn) {
+  const result = _saveChain.then(fn);
   _saveChain = result.catch(e => {
     console.error('[Queue] Kayıt hatası:', e);
     if (typeof showToast === 'function') {
       showToast('⚠️ Kayıt başarısız! Yedek alın.');
     }
   });
-  return result;
+  return result;  // ✅ gerçek sonuç — rejection çağırana ulaşır
 }
 
-/* Store → keyPath eşlemesi */
-const STORE_KEYPATHS = {
-  kategoriler:  'tip',
-  limitler:     'kategori',
-  archives:     'month',
-  ayarlar:      'id',
-  /* geri kalan tüm store'lar: 'id' */
-};
-function _getKeyPath(storeName) {
-  return STORE_KEYPATHS[storeName] || 'id';
-}
-
-/* clear() YOK — sadece diff. Mevcut kayıtları silmez, sadece değişeni yazar. */
+/* Tek store, tek transaction — ya hep ya hiç */
+/* Tek store, tek transaction — ya hep ya hiç */
 function saveStore(storeName, items) {
   return new Promise((resolve, reject) => {
     if (!db) return reject(new Error('DB açık değil'));
@@ -4097,37 +4056,21 @@ function saveStore(storeName, items) {
     catch (e) { return reject(e); }
 
     const store = tx.objectStore(storeName);
-    const kp = _getKeyPath(storeName);
 
-    // getAllKeys ile mevcut DB'deki kayıtları al → silinmesi gerekenleri belirle
-    const keysReq = store.getAllKeys();
-
-    keysReq.onsuccess = () => {
-      const existingKeys = new Set(keysReq.result || []);
-      const newKeys = new Set();
-
-      try {
-        for (const item of items) {
-          if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-          const key = item[kp];
-          if (key === undefined || key === null) continue; // key'siz item yazılamaz
+    try {
+      store.clear();
+      for (const item of items) {
+        /* ✅ Boş array, primitif, undefined → put denenmez (DataError önlenir) */
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
           store.put(item);
-          newKeys.add(key);
         }
-        // DB'de olup state'te olmayan kayıtları sil
-        for (const k of existingKeys) {
-          if (!newKeys.has(k)) store.delete(k);
-        }
-      } catch (e) {
-        try { tx.abort(); } catch (_) {}
-        return reject(e);
       }
-    };
-
-    keysReq.onerror = () => {
-      try { tx.abort(); } catch (_) {}
-      reject(keysReq.error);
-    };
+    } catch (e) {
+      /* 🔴 KRİTİK: put() senkron hata fırlatırsa transaction'ı İPTAL ET.
+         Aksi halde clear() commit edilir → store tamamen silinir, veri yazılmaz. */
+      try { tx.abort(); } catch(_) {}
+      return reject(e);
+    }
 
     tx.oncomplete = () => resolve();
     tx.onerror    = () => reject(tx.error);
@@ -4135,37 +4078,35 @@ function saveStore(storeName, items) {
   });
 }
 
-const saveGelirler    = () => queueSave(() => saveStore('gelirler',    state.gelirler),          'gelirler');
-const saveGiderler    = () => queueSave(() => saveStore('giderler',    state.giderler),          'giderler');
-const saveBorclar     = () => queueSave(() => saveStore('borcalacaklar', state.borcalacaklar),   'borcalacaklar');
-const saveLimitler    = () => queueSave(() => saveStore('limitler', Object.entries(state.limitler).map(([kategori, limit]) => ({ kategori, limit }))), 'limitler');
+/* Store bazlı kayıt fonksiyonları (CRUD bunları kullanacak) */
+const saveGelirler    = () => queueSave(() => saveStore('gelirler',    state.gelirler));
+const saveGiderler    = () => queueSave(() => saveStore('giderler',    state.giderler));
+const saveBorclar     = () => queueSave(() => saveStore('borcalacaklar', state.borcalacaklar));
+const saveLimitler    = () => queueSave(() => saveStore('limitler', Object.entries(state.limitler).map(([kategori, limit]) => ({ kategori, limit }))));
 const saveAyarlar     = () => queueSave(() => saveStore('ayarlar', [{
   id: 'settings',
   varsayilanRaporAraligi: state.ayarlar.varsayilanRaporAraligi,
   gramAltinFiyati: Number(state.ayarlar.gramAltinFiyati) || 0,
   ceyrekAltinFiyati: Number(state.ayarlar.ceyrekAltinFiyati) || 0,
   maasGun: Number(state.ayarlar.maasGun) || 15
-}]), 'ayarlar');
-const saveArchives    = () => queueSave(() => saveStore('archives', Object.entries(state.archives).map(([month, data]) => ({ month, data }))), 'archives');
-const saveLogs        = () => queueSave(() => saveStore('logs', state.logs), 'logs');
-const saveBackups     = () => queueSave(() => saveStore('backups', state.backups), 'backups');
+}]));
+const saveArchives    = () => queueSave(() => saveStore('archives', Object.entries(state.archives).map(([month, data]) => ({ month, data }))));
+const saveLogs        = () => queueSave(() => saveStore('logs', state.logs));
+const saveBackups     = () => queueSave(() => saveStore('backups', state.backups));
 const saveKategoriler = () => queueSave(() => saveStore('kategoriler', [
   { tip: 'gelir', kategoriler: state.kategoriler.gelir },
   { tip: 'gider', kategoriler: state.kategoriler.gider }
-]), 'kategoriler');
-const saveAraclar = () => queueSave(() => saveStore('araclar', state.araclar), 'araclar');
-const saveGorevler = () => queueSave(() => saveStore('gorevler', state.gorevler), 'gorevler');
+]));
+const saveAraclar = () => queueSave(() => saveStore('araclar', state.araclar));
+const saveGorevler = () => queueSave(() => saveStore('gorevler', state.gorevler));
 
 /* 🛡️ Bildirimler kritik olmayan veri — hata verirse uygulamayı kilitlemesin.
    Ana queueSave yerine sessiz fallback kullanıyoruz. */
-/* 🛡️ Bildirimler kritik olmayan veri — hata verirse uygulamayı kilitlemesin.
-   Ana queueSave yerine sessiz fallback kullanıyoruz. */
 const saveNotifications = () => {
-  const result = _saveChain
-    .then(() => saveStore('notifications', state.notifications))
-    .then(r => { _broadcastWrite('notifications'); return r; });
+  const result = _saveChain.then(() => saveStore('notifications', state.notifications));
   _saveChain = result.catch(e => {
     const nm = e?.name || '';
+    // Store yoksa veya DataError ise sessizce geç — dedup çalışır, kullanıcı görmez
     if (nm === 'NotFoundError' || nm === 'DataError') {
       console.warn('[Notifications] Kayıt atlandı (sessiz):', nm);
     } else {
@@ -4174,6 +4115,8 @@ const saveNotifications = () => {
   });
   return result;
 };
+/* Tüm store'ları yaz — sadece resetAll/import gibi nadir durumlarda */
+
 /* Tüm store'ları yaz — sadece resetAll/import gibi nadir durumlarda */
 async function saveAllData() {
   try {
@@ -4189,6 +4132,19 @@ async function saveAllData() {
 }
 
 
+/* ═══════════════════════════════════════════════════════════════
+   🎯 GÖREV META SABİTLERİ — Kategori, Öncelik
+   ═══════════════════════════════════════════════════════════════ */
+const GOREV_KATEGORI = {
+  finans:    { icon: 'fa-coins',          color: '#059669', bg: '#ECFDF5', label: 'Finans' },
+  kisisel:   { icon: 'fa-user',           color: '#7C3AED', bg: '#F3E8FF', label: 'Kişisel' },
+  is:        { icon: 'fa-briefcase',      color: '#0F2A5C', bg: '#EEF2F9', label: 'İş' },
+  alisveris: { icon: 'fa-shopping-cart',  color: '#D97706', bg: '#FEF3C7', label: 'Alışveriş' },
+  saglik:    { icon: 'fa-heart-pulse',    color: '#DC2626', bg: '#FEF2F2', label: 'Sağlık' },
+  egitim:    { icon: 'fa-graduation-cap', color: '#0369A1', bg: '#F0F9FF', label: 'Eğitim' },
+  ev:        { icon: 'fa-home',           color: '#0891B2', bg: '#ECFEFF', label: 'Ev' },
+  diger:     { icon: 'fa-tag',            color: '#64748B', bg: '#F1F5F9', label: 'Diğer' }
+};
 
 const GOREV_ONCELIK = {
   dusuk:  { label: 'Düşük',  color: 'var(--text3)',   bg: 'var(--surface3)',     icon: 'fa-flag', cls: 'dusuk' },
@@ -4267,7 +4223,6 @@ const LOG_ACTIONS = {
   gorev_geri_al:   { cat:'gorev', sev:'warning', icon:'fa-undo',          label:'Görev Geri Alındı' },
   gorev_sil:       { cat:'gorev', sev:'danger',  icon:'fa-trash',         label:'Görev Silindi' },
   gorev_arsivle:   { cat:'gorev', sev:'info',    icon:'fa-box-archive',   label:'Görev Arşivlendi' },
-  gorev_import:    { cat:'gorev', sev:'info',    icon:'fa-file-import',   label:'Görev Yedekten Yüklendi' },
 };
 
 const LOG_META = {
@@ -4460,14 +4415,14 @@ daysUntilArchive() {
   },
 
   /** Arşivlenmemiş, verisi olan geçmiş dönemler */
-pendingMonths() {
-  const months = new Set();
-  state.gelirler.forEach(g => { if (g.tarih) months.add(this.keyOf(g.tarih)); });
-  state.giderler.forEach(g => { if (g.tarih) months.add(this.keyOf(g.tarih)); });
-  const current = this.currentKey();
-  // Sadece geçmiş dönemler; gelecek (k > current) hariç
-  return [...months].filter(k => k < current).sort();
-},
+  pendingMonths() {
+    const months = new Set();
+    state.gelirler.forEach(g => { if (g.tarih) months.add(this.keyOf(g.tarih)); });
+    state.giderler.forEach(g => { if (g.tarih) months.add(this.keyOf(g.tarih)); });
+    const current = this.currentKey();
+    /* 🆕 Birleştirme sayesinde ana listede kalan her geçmiş dönem "bekleyen" sayılır */
+    return [...months].filter(k => k !== current).sort();
+  },
 
   /** Arşiv gecikmiş mi (3 gün tolerans) */
   isOverdue() {
@@ -4840,30 +4795,27 @@ kategoriTrendBetween(startDate, endDate, maxMonths = 12, topN = 6) {
     const lpgTotalTL    = lpgItems.reduce((s, i) => s + i._lpg.toplam, 0);
     const lpgAvgFiyat   = lpgTotalLitre > 0 ? lpgTotalTL / lpgTotalLitre : 0;
 
-const lpgWithKm = lpgItems
-  .filter(i => i._km > 0)
-  .sort((a, b) => {
-    if (a.tarih !== b.tarih) return a.tarih.localeCompare(b.tarih);
-    return (a.createdAt || '').localeCompare(b.createdAt || '');
-  });
+    const lpgWithKm = lpgItems.filter(i => i._km > 0)
+      .sort((a, b) => {
+        if (a.tarih !== b.tarih) return a.tarih.localeCompare(b.tarih);
+        return (a.createdAt || '').localeCompare(b.createdAt || '');
+      });
 
-const consumptionRecords = [];
-for (let i = 1; i < lpgWithKm.length; i++) {
-  const cur = lpgWithKm[i];
-  const prev = lpgWithKm[i-1];
-  // Sadece her iki kayıt da depo dolu ise hesapla
-  if (cur.fuel && cur.fuel.fullTank === false) continue;
-  if (prev.fuel && prev.fuel.fullTank === false) continue;
-  const diff = cur._km - prev._km;
-  if (diff > 0) {
-    const l100 = (cur._lpg.litre * 100) / diff;
-    const tlKm = cur._lpg.toplam / diff;
-    cur._lpgMesafe = diff;
-    cur._lpgL100 = l100;
-    cur._lpgTlKm = tlKm;
-    consumptionRecords.push({ item: cur, mesafe: diff, l100, tlKm, tl: cur._lpg.toplam });
-  }
-}
+    const consumptionRecords = [];
+    for (let i = 1; i < lpgWithKm.length; i++) {
+      const diff = lpgWithKm[i]._km - lpgWithKm[i-1]._km;
+      if (diff > 0) {
+        const l100 = (lpgWithKm[i]._lpg.litre * 100) / diff;
+        const tlKm = lpgWithKm[i]._lpg.toplam / diff;
+        lpgWithKm[i]._lpgMesafe = diff;
+        lpgWithKm[i]._lpgL100 = l100;
+        lpgWithKm[i]._lpgTlKm = tlKm;
+        consumptionRecords.push({
+          item: lpgWithKm[i], mesafe: diff, l100, tlKm,
+          tl: lpgWithKm[i]._lpg.toplam
+        });
+      }
+    }
 
     const lpgTotalKm = consumptionRecords.reduce((s, r) => s + r.mesafe, 0);
     const lpgLitreForCalc = consumptionRecords.reduce((s, r) => s + r.item._lpg.litre, 0);
@@ -5198,7 +5150,6 @@ const Vehicle = {
       out.push({
         vid: v.id, plaka: v.plaka || '', marka: v.marka || '', model: v.model || '',
         sonBakimKm: sonKm, hedefKm, currentKm, kalanKm, ilerleme, aralik,
-        tip: 'Yağ Bakımı',
         seviye, renk, bg, emoji, bildirimMetni
       });
     });
@@ -5230,33 +5181,34 @@ const Vehicle = {
   },
 
   /* ───── Bakım yapıldı — kayıt ekle + sayaç sıfırla ───── */
-async bakimYap(vehicleId, detay) {
-  const v = state.araclar.find(a => a.id === vehicleId);
-  if (!v) return false;
+  async bakimYap(vehicleId, detay) {
+    const v = state.araclar.find(a => a.id === vehicleId);
+    if (!v) return false;
 
-  const km = Number(detay.km) || _getLastFuelKm();
-  if (km <= 0) return false;
+    const currentKm = _getLastFuelKm();
+    if (currentKm === 0) return false;
 
-  const aralik = Number(detay.aralik) || Number(v.yagBakimAralikKm) || 10000;
-  const kayit = {
-    id: Date.now() + Math.random(),
-    tarih: detay.tarih || dayjs().format('YYYY-MM-DD'),
-    km,
-    yer: detay.yer || '',
-    degisiklikler: detay.degisiklikler || '',
-    maliyet: parseFloat(detay.maliyet) || 0,
-    notlar: detay.notlar || '',
-    sonrakiBakimKm: km + aralik,
-    createdAt: new Date().toISOString()
-  };
+    const aralik = Number(v.yagBakimAralikKm) || 10000;
+    const kayit = {
+      id: Date.now() + Math.random(),
+      tarih: detay.tarih || dayjs().format('YYYY-MM-DD'),
+      km: currentKm,
+      yer: detay.yer || '',
+      degisiklikler: detay.degisiklikler || '',
+      maliyet: parseFloat(detay.maliyet) || 0,
+      notlar: detay.notlar || '',
+      sonrakiBakimKm: currentKm + aralik,
+      createdAt: new Date().toISOString()
+    };
 
-  if (!v.bakimGecmisi) v.bakimGecmisi = [];
-  v.bakimGecmisi.push(kayit);
-  v.yagBakimKm = km;
-  await saveAraclar();
-  await addLog('arac_bakim', `${v.plaka} yağ bakımı — ${km.toLocaleString('tr-TR')} km`);
-  return kayit;
-},
+    if (!v.bakimGecmisi) v.bakimGecmisi = [];
+    v.bakimGecmisi.push(kayit);
+    v.yagBakimKm = currentKm;   // Sayaç sıfırla
+
+    await saveAraclar();
+    await addLog('arac_bakim', `${v.plaka} yağ bakımı — ${currentKm.toLocaleString('tr-TR')} km`);
+    return kayit;
+  },
 
   /* ───── Bakım geçmişi ───── */
   getBakimGecmisi(vehicleId) {
@@ -5265,42 +5217,31 @@ async bakimYap(vehicleId, detay) {
   }
 };
 const CRUD = {
-async islemEkle(tip, miktar, kategori, tarih, aciklama, extra = {}) {
-  const item = {
-    id: Date.now() + Math.random(),
-    miktar: parseFloat(miktar), kategori, tarih,
-    aciklama: aciklama || '',
-    createdAt: new Date().toISOString(),
-    ...extra
-  };
-  if (tip === 'gelir') {
-    state.gelirler.push(item);
-    try {
+  async islemEkle(tip, miktar, kategori, tarih, aciklama, extra = {}) {
+    const item = {
+      id: Date.now() + Math.random(),
+      miktar: parseFloat(miktar), kategori, tarih,
+      aciklama: aciklama || '',
+      createdAt: new Date().toISOString(),
+      ...extra
+    };
+    if (tip === 'gelir') {
+      state.gelirler.push(item);
       await saveGelirler();
-    } catch (e) {
-      // Rollback
-      state.gelirler = state.gelirler.filter(g => g.id !== item.id);
-      throw e;
-    }
-  } else {
-    state.giderler.push(item);
-    try {
+    } else {
+      state.giderler.push(item);
       await saveGiderler();
-    } catch (e) {
-      state.giderler = state.giderler.filter(g => g.id !== item.id);
-      throw e;
+      const limit = state.limitler[kategori];
+      if (limit && Calc.aylikGiderKategori(kategori) > limit) {
+        Swal.fire({ icon: 'warning', title: '⚠️ Limit Aşımı!', text: `${kategori} için ${Calc.fmt(limit)} limiti aşıldı!`, timer: 2500, showConfirmButton: false });
+      }
     }
-    const limit = state.limitler[kategori];
-    if (limit && Calc.aylikGiderKategori(kategori) > limit) {
-      Swal.fire({ icon: 'warning', title: '⚠️ Limit Aşımı!', text: `${kategori} için ${Calc.fmt(limit)} limiti aşıldı!`, timer: 2500, showConfirmButton: false });
-    }
-  }
-  await addLog(`${tip}_ekle`,
-    `${Calc.fmt(miktar)} · ${kategori}${aciklama ? ' — ' + aciklama.substring(0, 40) : ''}`,
-    { entityId: item.id, entityType: tip, amount: miktar, category: kategori, date: tarih });
-  await createAutoBackup();
-  return item;
-},
+    await addLog(`${tip}_ekle`,
+      `${Calc.fmt(miktar)} · ${kategori}${aciklama ? ' — ' + aciklama.substring(0, 40) : ''}`,
+      { entityId: item.id, entityType: tip, amount: miktar, category: kategori, date: tarih });
+    await createAutoBackup();
+    return item;
+  },
 
   async islemGuncelle(id, tip, guncelleme) {
     const arr = tip === 'gelir' ? state.gelirler : state.giderler;
@@ -5338,21 +5279,16 @@ async islemEkle(tip, miktar, kategori, tarih, aciklama, extra = {}) {
     await createAutoBackup();
   },
 
-async borcEkle(tip, kisiAdi, miktar, birim, tarih, aciklama, vadeTarihi) {
-  birim = birim || 'tl';
-  const item = { id: Date.now() + Math.random(), tip, kisiAdi, miktar: parseFloat(miktar), birim, tarih, aciklama: aciklama || '', vadeTarihi: vadeTarihi || null, payments: [], odendiMi: false, createdAt: new Date().toISOString() };
-  state.borcalacaklar.push(item);
-  try {
+  async borcEkle(tip, kisiAdi, miktar, birim, tarih, aciklama, vadeTarihi) {
+    birim = birim || 'tl';
+    const item = { id: Date.now() + Math.random(), tip, kisiAdi, miktar: parseFloat(miktar), birim, tarih, aciklama: aciklama || '', vadeTarihi: vadeTarihi || null, payments: [], odendiMi: false, createdAt: new Date().toISOString() };
+    state.borcalacaklar.push(item);
     await saveBorclar();
-  } catch (e) {
-    state.borcalacaklar = state.borcalacaklar.filter(b => b.id !== item.id);
-    throw e;
-  }
-  await addLog(`borc_ekle_${tip}`, `${kisiAdi} · ${Calc.formatBirim(item)}${aciklama ? ' — ' + aciklama.substring(0, 40) : ''}`,
-    { entityId: item.id, entityType: tip, person: kisiAdi, amount: miktar, unit: birim, tlValue: Calc.tlKarsiligi(item) });
-  await createAutoBackup();
-  return item;
-},
+    await addLog(`borc_ekle_${tip}`,
+      `${kisiAdi} · ${Calc.formatBirim(item)}${aciklama ? ' — ' + aciklama.substring(0, 40) : ''}`,
+      { entityId: item.id, entityType: tip, person: kisiAdi, amount: miktar, unit: birim, tlValue: Calc.tlKarsiligi(item) });    await createAutoBackup();
+    return item;
+  },
 
   async borcSil(id) {
     /* Silmeden ÖNCE yakala */
@@ -5376,6 +5312,24 @@ async borcEkle(tip, kisiAdi, miktar, birim, tarih, aciklama, vadeTarihi) {
     await addLog('borc_tam_odendi',
       `${item.kisiAdi} · ${Calc.formatBirim(item)}`,
       { entityId: id, person: item.kisiAdi, amount: item.miktar, unit: item.birim, tlValue: Calc.tlKarsiligi(item) });    await createAutoBackup();
+    return true;
+  },
+
+  async araOdemeEkle(borcId, miktar, tarih, aciklama) {
+    const item = state.borcalacaklar.find(b => b.id == borcId);
+    if (!item) return false;
+    if (!item.payments) item.payments = [];
+    item.payments.push({ id: Date.now() + Math.random(), miktar: parseFloat(miktar), tarih, aciklama: aciklama || '' });
+    const odenen = item.payments.reduce((s, p) => s + p.miktar, 0);
+    if (odenen >= item.miktar) {
+      item.odendiMi = true;
+      item.odemeTarihi = new Date().toISOString();   // ← YENİ
+    }
+    await saveBorclar();
+    const totalPaid = item.payments.reduce((s, p) => s + p.miktar, 0);
+    await addLog('ara_odeme',
+      `${item.kisiAdi} · ${Calc.fmt(miktar)} ödendi (toplam: ${Calc.fmt(totalPaid)} / ${Calc.fmt(item.miktar)})`,
+      { entityId: borcId, person: item.kisiAdi, amount: miktar, date: tarih, totalPaid, totalAmount: item.miktar });    await createAutoBackup();
     return true;
   },
 
@@ -5609,31 +5563,26 @@ async borcEkle(tip, kisiAdi, miktar, birim, tarih, aciklama, vadeTarihi) {
     /* ═══════════════════════════════════════════════════════════════
      🎯 GÖREV CRUD METODLARI
      ═══════════════════════════════════════════════════════════════ */
-async gorevEkle(data) {
-  const item = {
-    id: Date.now() + Math.random(),
-    baslik: (data.baslik || '').trim(),
-    aciklama: (data.aciklama || '').trim(),
-    oncelik: data.oncelik || 'normal',
-    tarih: data.tarih || null,
-    tamamlandi: false,
-    tamamlanmaTarihi: null,
-    arsivlendi: false,
-    arsivTarihi: null,
-    olusturulma: new Date().toISOString(),
-    guncellenme: new Date().toISOString(),
-  };
-  if (!item.baslik) return null;
-  state.gorevler.push(item);
-  try {
+  async gorevEkle(data) {
+    const item = {
+      id: Date.now() + Math.random(),
+      baslik: (data.baslik || '').trim(),
+      aciklama: (data.aciklama || '').trim(),
+      oncelik: data.oncelik || 'normal',
+      tarih: data.tarih || null,
+      tamamlandi: false,
+      tamamlanmaTarihi: null,
+      arsivlendi: false,
+      arsivTarihi: null,
+      olusturulma: new Date().toISOString(),
+      guncellenme: new Date().toISOString()
+    };
+    if (!item.baslik) return null;
+    state.gorevler.push(item);
     await saveGorevler();
-  } catch (e) {
-    state.gorevler = state.gorevler.filter(g => g.id !== item.id);
-    throw e;
-  }
-  await addLog('gorev_ekle', item.baslik, { entityId: item.id, oncelik: item.oncelik });
-  return item;
-},
+    await addLog('gorev_ekle', item.baslik, { entityId: item.id, oncelik: item.oncelik });
+    return item;
+  },
   async gorevGuncelle(id, data) {
     const idx = state.gorevler.findIndex(g => g.id == id);
     if (idx === -1) return false;
@@ -5643,15 +5592,11 @@ async gorevEkle(data) {
       ...data,
       guncellenme: new Date().toISOString()
     };
-    try {
-      await saveGorevler();
-    } catch (e) {
-      state.gorevler[idx] = eski;
-      throw e;
-    }
+    await saveGorevler();
     await addLog('gorev_guncelle', state.gorevler[idx].baslik, { entityId: id });
     return true;
   },
+
   async gorevTamamla(id, tamam = true) {
     const item = state.gorevler.find(g => g.id == id);
     if (!item) return false;
@@ -5693,7 +5638,16 @@ async gorevEkle(data) {
     return true;
   },
 
-
+  async gorevAltGorevToggle(taskId, subId) {
+    const task = state.gorevler.find(g => g.id == taskId);
+    if (!task || !Array.isArray(task.altGorevler)) return false;
+    const sub = task.altGorevler.find(s => s.id == subId);
+    if (!sub) return false;
+    sub.tamamlandi = !sub.tamamlandi;
+    task.guncellenme = new Date().toISOString();
+    await saveGorevler();
+    return true;
+  },
 
   async gorevTopluArsivle() {
     const tamamlanan = state.gorevler.filter(g => g.tamamlandi && !g.arsivlendi);
@@ -5707,6 +5661,7 @@ async gorevEkle(data) {
     await addLog('gorev_arsivle', `${tamamlanan.length} görev arşivlendi`);
     return tamamlanan.length;
   },
+
   async gorevTopluSil(ids) {
     if (!Array.isArray(ids) || !ids.length) return 0;
     const set = new Set(ids.map(String));
@@ -5715,44 +5670,8 @@ async gorevEkle(data) {
     const silinen = onceki - state.gorevler.length;
     await saveGorevler();
     return silinen;
-  },
-
-   /* 💸 Ara Ödeme — borç kaydına ödeme ekler, tamamlanma kontrolü yapar */
-  async araOdemeEkle(borcId, miktar, tarih, aciklama) {
-    const item = state.borcalacaklar.find(b => b.id == borcId);
-    if (!item) return false;
-
-    const paid  = (item.payments || []).reduce((s, p) => s + (Number(p.miktar) || 0), 0);
-    const kalan = Math.max(0, (Number(item.miktar) || 0) - paid);
-    const m     = parseFloat(miktar);
-
-    if (!(m > 0)) throw new Error('Geçersiz miktar');
-    if (m > kalan + 0.001) throw new Error(`Kalan ${kalan} — daha fazla ödeme yapılamaz`);
-
-    if (!item.payments) item.payments = [];
-    const payment = { id: Date.now() + Math.random(), miktar: m, tarih, aciklama: aciklama || '' };
-    item.payments.push(payment);
-
-    if (paid + m >= Number(item.miktar) - 0.001) {
-      item.odendiMi = true;
-      item.odemeTarihi = new Date().toISOString();
-    }
-
-    try {
-      await saveBorclar();
-    } catch (e) {
-      item.payments = item.payments.filter(p => p.id !== payment.id);
-      throw e;
-    }
-
-    const totalPaid = item.payments.reduce((s, p) => s + (Number(p.miktar) || 0), 0);
-    await addLog('ara_odeme',
-      `${item.kisiAdi} · ${Calc.fmt(m)} ödendi (toplam: ${Calc.fmt(totalPaid)} / ${Calc.fmt(item.miktar)})`,
-      { entityId: borcId, person: item.kisiAdi, amount: m, date: tarih, totalPaid, totalAmount: item.miktar });
-    await createAutoBackup();
-    return true;
   }
-};   // ← CRUD kapanışı (buradan sonra `const Charts = {` gelmeli)
+};
 
 /* ─────────────────────────────────────────────
    CHARTS
@@ -6201,17 +6120,9 @@ function showToast(msg, opts = {}) {
   } else {
     t.textContent = msg;
   }
-document.body.appendChild(t);
-// CSS animationend güvenilmez (prefers-reduced-motion'da animasyon süresi .01ms olur)
-const lifetime = opts.actionLabel ? 5000 : 2800;
-const _toastTimer = setTimeout(() => {
-  if (t.parentNode) t.remove();
-}, lifetime);
-// Kullanıcı manuel kapatırsa timer'ı temizle
-t.addEventListener('click', () => {
-  clearTimeout(_toastTimer);
-  if (t.parentNode) t.remove();
-}, { once: true });
+
+  document.body.appendChild(t);
+  t.addEventListener('animationend', () => t.remove());
 }
 /* ═══════════════════════════════════════════════════════════════
    🔔 BİLDİRİM SİSTEMİ — Kapsamlı, Modüler
@@ -6392,21 +6303,21 @@ const Notifications = {
 
           await Notifications.add({
             type: 'vehicle_km',
-            title: `${k.tip || 'Yağ Bakımı'} · ${k.plaka}`,
+            title: `Yağ Bakımı · ${k.plaka}`,
             description: `${durumText} — Hedef: ${k.hedefKm.toLocaleString('tr-TR')} km`,
             details: `**${k.plaka}** aracınız **${k.currentKm.toLocaleString('tr-TR')} km**'de.\n` +
-              `**${k.tip || 'Yağ Bakımı'}** hedef: **${k.hedefKm.toLocaleString('tr-TR')} km**.\n\n` +
+              `Hedef bakım noktası: **${k.hedefKm.toLocaleString('tr-TR')} km**.\n\n` +
               `**Ne yapmalısınız?**\n` +
               `• Son bakım: ${k.sonBakimKm.toLocaleString('tr-TR')} km\n` +
               `• Aralık: ${k.aralik.toLocaleString('tr-TR')} km\n` +
               `• Durum: ${durumText}\n\n` +
               (k.kalanKm < 0
-                ? `⚠️ **Gecikmiş bakım** motor/aksam ömrünü ciddi etkiler. Hemen servise uğrayın.`
+                ? `⚠️ **Gecikmiş bakım motor ömrünü ciddi etkiler.** Hemen servise uğrayın. Bakım sonrası Dashboard'dan "Bakım Yapıldı" butonuyla sayaç sıfırlayın.`
                 : `Bakıma az kaldı. Yakın zamanda servise uğramanız önerilir.`),
             priority: priority,
             source: 'vehicle_km',
             sourceId: k.vid,
-            dedupKey: `vehicle_km_${k.vid}_${k.tip || 'yag'}`,
+            dedupKey: `vehicle_km_${k.vid}`,
             action: { type: 'goto', target: 'vehicle', payload: k.vid }
           });
         }
@@ -6498,74 +6409,28 @@ const Notifications = {
       }
     } catch (e) { console.warn('[Notif] gorev:', e); }
     /* 5️⃣ ARŞİV GECİKMESİ */
-   /* 5️⃣ ARŞİV GECİKMESİ */
-try {
-  if (SalaryMonth.isOverdue()) {
-    const prevKey = SalaryMonth.previousKey();
-    await Notifications.add({
-      type: 'archive',
-      title: 'Arşiv Gecikmiş',
-      description: `${SalaryMonth.shortLabel(prevKey)} arşivlenmeyi bekliyor`,
-      details: `...`,
-      priority: 'normal',
-      source: 'archive',
-      sourceId: prevKey,
-      dedupKey: `archive_${prevKey}`,
-      action: { type: 'goto', target: 'arsiv' }
-    });
+    try {
+      if (SalaryMonth.isOverdue()) {
+        const prevKey = SalaryMonth.previousKey();
+        await Notifications.add({
+          type: 'archive',
+          title: 'Arşiv Gecikmiş',
+          description: `${SalaryMonth.shortLabel(prevKey)} arşivlenmeyi bekliyor`,
+          details: `**${SalaryMonth.shortLabel(prevKey)}** dönemi henüz arşivlenmedi.\n\n` +
+            `Arşivleme, geçmiş dönemin kilitlenmesini ve verilerinizin güvende kalmasını sağlar.\n\n` +
+            `**Ne yapmalısınız?**\n` +
+            `• Arşiv sayfasına gidin\n` +
+            `• "${SalaryMonth.shortLabel(prevKey)} Dönemini Arşivle" butonuna tıklayın\n` +
+            `• PDF raporu otomatik oluşturulur`,
+          priority: 'normal',
+          source: 'archive',
+          sourceId: prevKey,
+          dedupKey: `archive_${prevKey}`,
+          action: { type: 'goto', target: 'arsiv' }
+        });
+      }
+    } catch (e) { console.warn('[Notif] archive:', e); }
   }
-} catch (e) { console.warn('[Notif] archive:', e); }
-
-/* 6️⃣ STALE TEMİZLİĞİ — artık geçerli olmayan dedupKey'leri sil */
-try {
-  const aktifKeys = new Set();
-  // vehicle_date
-  for (const r of Vehicle.getUpcoming(45)) {
-    if (['gecti','acil','yaklasiyor'].includes(r.seviye)) {
-      aktifKeys.add(`vehicle_date_${r.vid}_${r.label}`);
-    }
-  }
-  // vehicle_km
-  for (const k of Vehicle.getKmAktif()) {
-    if (['gecti','acil','yaklasiyor'].includes(k.seviye)) {
-      aktifKeys.add(`vehicle_km_${k.vid}_${k.tip || 'yag'}`);
-    }
-  }
-  // budget
-  const curKey = SalaryMonth.currentKey();
-  for (const [kategori, limit] of Object.entries(state.limitler)) {
-    if (Calc.aylikGiderKategori(kategori) > limit) {
-      aktifKeys.add(`budget_${kategori}_${curKey}`);
-    }
-  }
-  // debt
-  for (const b of Calc.vadeleriGelenBorclar(7)) {
-    aktifKeys.add(`debt_${b.id}`);
-  }
-  // gorev
-  for (const g of state.gorevler) {
-    if (!g.tamamlandi && !g.arsivlendi && g.tarih) {
-      const d = TaskDate.diffDays(g.tarih);
-      if (d !== null && d <= 1) aktifKeys.add(`gorev_${g.id}_${g.tarih}`);
-    }
-  }
-  // archive
-  if (SalaryMonth.isOverdue()) {
-    aktifKeys.add(`archive_${SalaryMonth.previousKey()}`);
-  }
-
-  const before = state.notifications.length;
-  state.notifications = state.notifications.filter(n => {
-    if (!n.dedupKey) return true;               // dedupKey'siz olanları koru
-    return aktifKeys.has(n.dedupKey);           // sadece hâlâ geçerli olanları tut
-  });
-  if (state.notifications.length !== before) {
-    await saveNotifications();
-    Notifications.updateBadge();
-  }
-} catch (e) { console.warn('[Notif] stale cleanup:', e); }
-
-} // generateAll sonu
 };
 /* ─────────────────────────────────────────────
    APP CONTROLLER
@@ -6750,9 +6615,7 @@ async renderDashboard() {
           </div>
 
           ${state.araclar.map(v => {
-            const yagKm = kmAktif.find(k => k.vid === v.id && !k.tip);   // yağ bakımı
-            const digerKm = kmAktif.filter(k => k.vid === v.id && k.tip); // lastik/balata/akü
-            const km = yagKm;   // eski "km" değişkeni yağ bakımı demek
+            const km = kmAktif.find(k => k.vid === v.id);
             const tarihler = araclar.filter(a => a.vid === v.id);
             return `
               <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--surface2);">
@@ -6794,17 +6657,7 @@ async renderDashboard() {
                 başlangıç KM girin
               </div>
             `}
-              ${digerKm.length > 0 ? `
-                <div style="margin-bottom:8px;padding:8px;background:var(--surface);border-radius:6px;border:1px solid var(--border);">
-                  <div style="font-size:10px;font-weight:700;color:var(--text3);margin-bottom:4px;text-transform:uppercase;">Diğer Bakımlar</div>
-                  ${digerKm.map(d => `
-                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;padding:3px 0;">
-                      <span>${d.tip}</span>
-                      <span style="color:${d.renk};font-weight:700;">${d.kalanKm > 0 ? `${d.kalanKm.toLocaleString('tr-TR')} km` : `${Math.abs(d.kalanKm).toLocaleString('tr-TR')} km geçti`}</span>
-                    </div>
-                  `).join('')}
-                </div>
-              ` : ''}
+
                 ${tarihler.length > 0 ? tarihler.map(r => {
                   const pulse = (r.seviye === 'acil' || r.seviye === 'gecti')
                     ? 'animation:pulseRed 2s ease-in-out infinite;'
@@ -6828,7 +6681,6 @@ async renderDashboard() {
               </div>
             `;
           }).join('')}
-          
       </div>
       ` : ''}
 
@@ -7190,19 +7042,14 @@ async renderDashboard() {
               </div>
             </div>
 
-<div class="fuel-grand-total">
-  <span><i class="fas fa-calculator"></i> Genel Toplam</span>
-  <strong id="fuelGrandTotal">0,00 ₺</strong>
-</div>
+            <!-- Genel Toplam -->
+            <div class="fuel-grand-total">
+              <span><i class="fas fa-calculator"></i> Genel Toplam</span>
+              <strong id="fuelGrandTotal">0,00 ₺</strong>
+            </div>
 
-<!-- 🆕 DEPO DOLDU MU? -->
-<label style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text2);padding:8px;background:var(--surface);border-radius:8px;border:1px solid var(--border);margin-bottom:10px;cursor:pointer;">
-  <input type="checkbox" id="fuelFullTank" checked style="width:16px;height:16px;">
-  <span><strong>Depo tam doldu</strong> — L/100km hesabı sadece dolu→dolu aralıklarda yapılır</span>
-</label>
-
-<!-- Preview -->
-<div id="fuelPreview" class="fuel-preview"></div>
+            <!-- Preview -->
+            <div id="fuelPreview" class="fuel-preview"></div>
           </div>
         </div>
 
@@ -7368,14 +7215,10 @@ async renderDashboard() {
             </div>
             <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;">
               <div class="tx-amount ${i._tip==='gelir'?'pos':'neg'}">${i._tip==='gelir'?'+':'-'}${Calc.fmt(i.miktar)}</div>
-              ${i._arsivKey ? `
-                <span style="font-size:9px;color:var(--text3);font-style:italic;">🔒 Arşiv</span>
-              ` : `
-                <div class="tx-actions">
-                  <button class="tx-action-btn edit" onclick="event.stopPropagation();App.editIslem(${i.id},'${i._tip}')"><i class="fas fa-pencil"></i></button>
-                  <button class="tx-action-btn del"  onclick="event.stopPropagation();App.deleteIslem(${i.id},'${i._tip}')"><i class="fas fa-trash"></i></button>
-                </div>
-              `}
+              <div class="tx-actions">
+                <button class="tx-action-btn edit" onclick="event.stopPropagation();App.editIslem(${i.id},'${i._tip}')"><i class="fas fa-pencil"></i></button>
+                <button class="tx-action-btn del"  onclick="event.stopPropagation();App.deleteIslem(${i.id},'${i._tip}')"><i class="fas fa-trash"></i></button>
+              </div>
             </div>
           </div>`).join('');
       }
@@ -7444,9 +7287,9 @@ async renderDashboard() {
         tip: fuelTip,
         toplamTL: miktar,
         toplamLitre: 0,
-        tlPerKm: null,
-        fullTank: document.getElementById('fuelFullTank')?.checked !== false
+        tlPerKm: null
       };
+
       /* ✅ Her yakıt için KENDİ tipinden önceki KM */
       if (fuelTip === 'benzin' || fuelTip === 'her-ikisi') {
         const prevB = this._findPrevFuelRecordSameType(null, tarih, 'benzin');
@@ -7595,43 +7438,50 @@ async renderDashboard() {
       width: Math.min(520, window.innerWidth - 24),
       preConfirm: () => {
         const data = {
-          miktar:   parseFloat(document.getElementById('eMiktar').value),
           kategori: document.getElementById('eKat').value,
           tarih:    document.getElementById('eTarih').value,
           aciklama: document.getElementById('eAciklama').value
         };
 
-        const isFuelItem = (data.kategori === 'Araç Yakıt' || data.kategori === 'Akaryakıt');
+        if (data.kategori === 'Araç Yakıt' || data.kategori === 'Akaryakıt') {
+          const fuelTip   = document.getElementById('eFuelTip')?.value || 'benzin';
+          const kmVal     = parseFloat(document.getElementById('eFuelKm')?.value);
+                    /* 🛡️ KM DOĞRULAMA (düzenleme) — kendini hariç tut */
+          if (kmVal > 0) {
+            const prevRec = App._findPrevFuelRecord(id, data.tarih);
+            if (prevRec && Number(prevRec.fuel?.km) > 0 && kmVal <= Number(prevRec.fuel.km)) {
+              Swal.showValidationMessage(
+                `⚠️ KM ${kmVal.toLocaleString('tr-TR')} km, önceki kayıttan (${Number(prevRec.fuel.km).toLocaleString('tr-TR')} km) küçük olamaz`
+              );
+              return false;
+            }
+          }
+          const bLitre    = parseFloat(document.getElementById('eFuelBenzinLitre')?.value) || 0;
+          const bFiyat    = parseFloat(document.getElementById('eFuelBenzinFiyat')?.value) || 0;
+          const lLitre    = parseFloat(document.getElementById('eFuelLpgLitre')?.value) || 0;
+          const lFiyat    = parseFloat(document.getElementById('eFuelLpgFiyat')?.value) || 0;
 
-        if (isFuelItem) {
-          const editFuelTip = document.getElementById('eFuelTip')?.value || 'benzin';
-          const kmVal  = parseFloat(document.getElementById('eFuelKm')?.value) || 0;
-          const bLitre = parseFloat(document.getElementById('eFuelBenzinLitre')?.value) || 0;
-          const bFiyat = parseFloat(document.getElementById('eFuelBenzinFiyat')?.value) || 0;
-          const lLitre = parseFloat(document.getElementById('eFuelLpgLitre')?.value) || 0;
-          const lFiyat = parseFloat(document.getElementById('eFuelLpgFiyat')?.value) || 0;
-
-          const benzinTL = (editFuelTip === 'benzin' || editFuelTip === 'her-ikisi') ? bLitre * bFiyat : 0;
-          const lpgTL    = (editFuelTip === 'lpg'    || editFuelTip === 'her-ikisi') ? lLitre * lFiyat : 0;
+          const benzinTL = (fuelTip === 'benzin' || fuelTip === 'her-ikisi') ? bLitre * bFiyat : 0;
+          const lpgTL    = (fuelTip === 'lpg'    || fuelTip === 'her-ikisi') ? lLitre * lFiyat : 0;
           data.miktar = benzinTL + lpgTL;
 
-          if (kmVal > 0) {
-            const prevAll   = App._findPrevFuelRecord(id, data.tarih);
+          if (kmVal && kmVal > 0) {
+            const prevAll = App._findPrevFuelRecord(id, data.tarih);
             const prevKmAll = prevAll?.fuel?.km;
             const mesafeAll = (prevKmAll && kmVal > prevKmAll) ? (kmVal - prevKmAll) : null;
 
             const fuel = {
               km: kmVal, mesafe: mesafeAll, oncekiKm: prevKmAll || null,
-              tip: editFuelTip,
+              tip: fuelTip,
               toplamTL: data.miktar,
               toplamLitre: 0,
-              tlPerKm: null
+              tlPerKm: null  // aşağıda hesaplanacak
             };
-
-            if (editFuelTip === 'benzin' || editFuelTip === 'her-ikisi') {
-              const prevB    = App._findPrevFuelRecordSameType(id, data.tarih, 'benzin');
-              const prevBKm  = prevB?.fuel?.km;
-              const bMesafe  = (prevBKm && kmVal > prevBKm) ? (kmVal - prevBKm) : null;
+            /* ✅ Her yakıt için KENDİ tipinden önceki KM */
+            if (fuelTip === 'benzin' || fuelTip === 'her-ikisi') {
+              const prevB = App._findPrevFuelRecordSameType(id, data.tarih, 'benzin');
+              const prevBKm = prevB?.fuel?.km;
+              const bMesafe = (prevBKm && kmVal > prevBKm) ? (kmVal - prevBKm) : null;
               fuel.benzin = {
                 litre: bLitre, birimFiyat: bFiyat, toplam: benzinTL,
                 oncekiKm: prevBKm || null, mesafe: bMesafe,
@@ -7639,10 +7489,10 @@ async renderDashboard() {
               };
               fuel.toplamLitre += bLitre;
             }
-            if (editFuelTip === 'lpg' || editFuelTip === 'her-ikisi') {
-              const prevL    = App._findPrevFuelRecordSameType(id, data.tarih, 'lpg');
-              const prevLKm  = prevL?.fuel?.km;
-              const lMesafe  = (prevLKm && kmVal > prevLKm) ? (kmVal - prevLKm) : null;
+            if (fuelTip === 'lpg' || fuelTip === 'her-ikisi') {
+              const prevL = App._findPrevFuelRecordSameType(id, data.tarih, 'lpg');
+              const prevLKm = prevL?.fuel?.km;
+              const lMesafe = (prevLKm && kmVal > prevLKm) ? (kmVal - prevLKm) : null;
               fuel.lpg = {
                 litre: lLitre, birimFiyat: lFiyat, toplam: lpgTL,
                 oncekiKm: prevLKm || null, mesafe: lMesafe,
@@ -7650,22 +7500,21 @@ async renderDashboard() {
               };
               fuel.toplamLitre += lLitre;
             }
-            fuel.litre      = fuel.toplamLitre;
+            fuel.litre = fuel.toplamLitre;
             fuel.birimFiyat = fuel.toplamLitre > 0 ? data.miktar / fuel.toplamLitre : 0;
-            fuel.lPer100km  = mesafeAll && fuel.toplamLitre ? ((fuel.toplamLitre * 100) / mesafeAll) : null;
-
-            if (editFuelTip === 'lpg' && fuel.lpg?.mesafe && lpgTL > 0) {
+            fuel.lPer100km = mesafeAll && fuel.toplamLitre ? ((fuel.toplamLitre * 100) / mesafeAll) : null;
+                        // tlPerKm: sadece tek yakıt tipinde anlamlı
+            if (fuelTip === 'lpg' && fuel.lpg?.mesafe && lpgTL > 0) {
               fuel.tlPerKm = lpgTL / fuel.lpg.mesafe;
-            } else if (editFuelTip === 'benzin' && fuel.benzin?.mesafe && benzinTL > 0) {
+            } else if (fuelTip === 'benzin' && fuel.benzin?.mesafe && benzinTL > 0) {
               fuel.tlPerKm = benzinTL / fuel.benzin.mesafe;
             }
-
             data.fuel = fuel;
           }
         } else {
+          data.miktar = parseFloat(document.getElementById('eMiktar').value);
           data.fuel = null;
         }
-
         return data;
       }
     });
@@ -7946,7 +7795,7 @@ async _showBorcDetail(id) {
     }
   },
   
-   async deleteArchive(key) {
+  async deleteArchive(key) {
     const archive = state.archives[key];
     if (!archive) { showToast('⚠️ Arşiv bulunamadı'); return; }
 
@@ -7955,27 +7804,79 @@ async _showBorcDetail(id) {
     const aGiderler  = Array.isArray(archive.giderler) ? archive.giderler : [];
     const aLoglar    = Array.isArray(archive.loglar)   ? archive.loglar   : [];
 
-    const result = await Swal.fire({
-      icon: 'warning',
-      title: '🗑️ Arşivi Sil',
-      html: `<div style="text-align:left;">
-        <div style="padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:12px;">
-          <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">Arşiv</div>
-          <div style="font-family:'Plus Jakarta Sans';font-size:15px;font-weight:800;">${SalaryMonth.shortLabel(key)}</div>
-          <div style="font-size:11px;color:var(--text3);margin-top:2px;">${range.start} → ${range.end}</div>
+    const arsivBanner = isArchived ? `
+      <div style="padding:10px 12px;background:var(--warning-light);border:1px solid var(--warning);
+                  border-radius:8px;margin-bottom:12px;font-size:12px;color:var(--warning);display:flex;gap:8px;align-items:flex-start;">
+        <i class="fas fa-archive" style="flex-shrink:0;margin-top:1px;"></i>
+        <div>
+          Bu kayıt <strong>${SalaryMonth.shortLabel(archiveKey)}</strong> arşivinde bulunuyor.
+          Değiştirmek için arşivi geri yükleyin.
         </div>
-        <p><strong>${aGelirler.length}</strong> gelir · <strong>${aGiderler.length}</strong> gider · <strong>${aLoglar.length}</strong> log içeriyor.</p>
-        <p style="font-size:12px;color:#94a3b8;margin-top:10px;">Ne yapmak istersiniz?</p>
+      </div>` : '';
+
+    const result = await Swal.fire({
+      title: (isAl ? '🟢 Alacak Detayı' : '🔴 Borç Detayı') + (isArchived ? ' · Arşiv' : ''),
+      html: `<div style="text-align:left;">
+        ${arsivBanner}
+        <div class="archive-stat-card" style="text-align:center;margin-bottom:12px;padding:14px;">
+          <div class="archive-stat-label">Kişi</div>
+          <div style="font-family:'Plus Jakarta Sans';font-size:18px;font-weight:800;">${UI.escHtml(b.kisiAdi)}</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:4px;">${isAl ? '🟢 Alacak' : '🔴 Borç'}</div>
+        </div>
+
+        <div class="archive-detail-stats">
+          <div class="archive-stat-card">
+            <div class="archive-stat-label">Toplam</div>
+            <div class="archive-stat-value ${isAl ? 'green' : 'red'}">${miktarGosterim}</div>
+          </div>
+          <div class="archive-stat-card">
+            <div class="archive-stat-label">Kalan</div>
+            <div class="archive-stat-value ${kalanBirim > 0 ? 'amber' : 'green'}">${kalanBirim > 0 ? kalanGosterim : '✓ Ödendi'}</div>
+          </div>
+          <div class="archive-stat-card">
+            <div class="archive-stat-label">Ödenme</div>
+            <div class="archive-stat-value blue">%${percent}</div>
+          </div>
+        </div>
+
+        <div class="progress-track" style="margin:6px 0;">
+          <div class="progress-bar" style="width:${percent}%;background:${isAl ? 'var(--accent)' : 'var(--warning)'};"></div>
+        </div>
+
+        <div class="card-sm" style="margin-bottom:8px;">
+          <div class="archive-stat-label">Oluşturulma</div>
+          <div style="font-size:12px;margin-top:3px;">${dayjs(b.tarih).format('DD MMMM YYYY')}</div>
+        </div>
+
+        ${b.vadeTarihi ? `<div class="card-sm" style="margin-bottom:8px;border-color:var(--warning);">
+          <div class="archive-stat-label" style="color:var(--warning);">📅 Vade Tarihi</div>
+          <div style="font-size:12px;margin-top:3px;font-weight:700;">${dayjs(b.vadeTarihi).format('DD MMMM YYYY')}</div>
+        </div>` : ''}
+
+        ${b.aciklama ? `<div class="card-sm" style="margin-bottom:10px;">
+          <div class="archive-stat-label">Açıklama</div>
+          <div style="font-size:13px;margin-top:4px;">${UI.escHtml(b.aciklama)}</div>
+        </div>` : ''}
+
+        ${payRows ? `<div style="font-size:12px;font-weight:700;margin:12px 0 6px;">Ödeme Geçmişi (${(b.payments || []).length})</div>${payRows}` : ''}
       </div>`,
-      showDenyButton: true,
-      showCancelButton: true,
-      confirmButtonText: '🗑️ Kalıcı Sil',
-      denyButtonText:    '↩️ Ana Listeye Geri Yükle',
-      cancelButtonText:  'İptal',
-      confirmButtonColor: '#DC2626',
-      denyButtonColor:    '#D97706',
-      width: Math.min(520, window.innerWidth - 24)
+      showDenyButton: isArchived ? true : !b.odendiMi,
+      showCancelButton: !isArchived,
+      confirmButtonText: 'Kapat',
+      denyButtonText: isArchived ? '📦 Arşivi Aç' : '💸 Ara Ödeme',
+      cancelButtonText: '🗑️ Sil',
+      denyButtonColor: isArchived ? 'var(--primary)' : 'var(--warning)',
+      cancelButtonColor: 'var(--danger)',
+      width: Math.min(480, window.innerWidth - 24)
     });
+
+    if (result.isDenied) {
+      if (isArchived) App.showArchiveDetail(archiveKey);
+      else await this.araOdeme(id);
+    } else if (!isArchived && result.dismiss === Swal.DismissReason.cancel) {
+      await this.silBorc(id);
+    }
+  },
 
     /* İptal → hiçbir şey yapma */
     if (result.isDismissed) return;
@@ -8045,6 +7946,7 @@ async _showBorcDetail(id) {
 
     await this.renderArsiv();
   },
+
   
   /* ══════════════════════════════════════
      BORÇ & ALACAK
@@ -8269,6 +8171,7 @@ async _showBorcDetail(id) {
     // Özet kartlarını da yenile
     await this.renderBorcalacak();
   },
+
 async araOdeme(id) {
     const item = state.borcalacaklar.find(b => b.id == id);
     if (!item) return;
@@ -8301,15 +8204,14 @@ async araOdeme(id) {
 
     if (!value || !(value.miktar > 0)) return;
 
-    try {
-      await CRUD.araOdemeEkle(id, value.miktar, value.tarih, value.aciklama);
-      showToast('💸 Ara ödeme eklendi');
-      if (this.currentPage === 'dashboard')      await this.renderDashboard();
-      else if (this.currentPage === 'borcalacak') await this.renderBorcList();
-      else if (this.currentPage === 'arsiv')     await this.renderArsiv();
-    } catch (err) {
-      Swal.fire({ icon: 'error', title: 'Hata', text: err.message || 'Ödeme eklenemedi' });
-    }
+    // ✅ DOĞRU ÇAĞRI: araOdemeEkle
+    // ✅ DOĞRU ÇAĞRI: araOdemeEkle
+    await CRUD.araOdemeEkle(id, value.miktar, value.tarih, value.aciklama);
+    showToast('💸 Ara ödeme eklendi');
+    /* 🆕 Borç toplamı dashboard kartında — tam renderDashboard gerekli */
+    if (this.currentPage === 'dashboard')      await this.renderDashboard();
+    else if (this.currentPage === 'borcalacak') await this.renderBorcList();
+    else if (this.currentPage === 'arsiv')     await this.renderArsiv();
 },
 
   async tamOdendi(id) {
@@ -8435,21 +8337,26 @@ async araOdeme(id) {
     }
   },
 
-async geriAlTamamlananBorc(id) {
-  const b = state.borcalacaklar.find(x => x.id == id);
-  if (!b) return;
+  async geriAlTamamlananBorc(id) {
+    const b = state.borcalacaklar.find(x => x.id == id);
+    if (!b) return;
 
-  b.odendiMi = false;
-  delete b.odemeTarihi;
-  // Ödemeleri SİLME — kullanıcı manuel olarak tek tek siler
+    b.odendiMi = false;
+    delete b.odemeTarihi;
 
-  await saveBorclar();
-  await addLog('borc_geri_alindi', b.kisiAdi);
-  await createAutoBackup();
+    // Eğer ödemeler toplamı borcu karşılıyorsa, son ödemeyi geri al
+    const totalPaid = (b.payments || []).reduce((s, p) => s + (Number(p.miktar) || 0), 0);
+    if (totalPaid >= b.miktar && b.payments && b.payments.length > 0) {
+      b.payments = b.payments.slice(0, -1);
+    }
 
-  showToast('↩️ Kayıt tekrar aktif olarak işaretlendi');
-  await this.renderArsiv();
-},
+    await saveBorclar();
+    await addLog('borc_geri_alindi', b.kisiAdi);
+    await createAutoBackup();
+
+    showToast('↩️ Kayıt tekrar aktif olarak işaretlendi');
+    await this.renderArsiv();
+  },
 
   async kaliciSilTamamlananBorc(id) {
     const b = state.borcalacaklar.find(x => x.id == id);
@@ -9014,29 +8921,8 @@ async geriAlTamamlananBorc(id) {
     const el = document.getElementById('fuelAnalysisCard');
     if (!el) return;
 
-const stats = Calc.fuelStats();
-
-/* Kayıt yoksa bile yükleme butonu görünsün */
-if (stats.count === 0) {
-  el.innerHTML = `<div class="card" style="border-left:4px solid var(--info);padding:14px;">
-    <div class="section-header" style="flex-wrap:wrap;margin-bottom:0;">
-      <span class="section-title" style="display:flex;align-items:center;gap:8px;">
-        <i class="fas fa-gas-pump" style="color:var(--info);"></i>
-        Akaryakıt Analizi
-      </span>
-      <label style="background:var(--warning-light);color:var(--warning);border:1px solid var(--warning);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;">
-        <i class="fas fa-file-import"></i> Yedek Yükle
-        <input type="file" accept=".json" style="display:none;"
-               onchange="App.importFuelStatsJSON(this.files[0]); this.value='';">
-      </label>
-    </div>
-    <div style="font-size:12px;color:var(--text3);margin-top:10px;text-align:center;padding:8px;">
-      <i class="fas fa-info-circle"></i>
-      Akaryakıt kaydı yok. Daha önce aldığınız bir JSON yedeğini buradan yükleyebilirsiniz.
-    </div>
-  </div>`;
-  return;
-}
+    const stats = Calc.fuelStats();
+    if (stats.count === 0) { el.innerHTML = ''; return; }
 
     const l = stats.lpg;
     const b = stats.benzin;
@@ -9070,14 +8956,6 @@ if (stats.count === 0) {
           <button onclick="App.exportFuelChartPNG()" style="background:var(--primary-light);color:var(--primary);border:1px solid var(--primary);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;">
             <i class="fas fa-image"></i> PNG
           </button>
-        <button onclick="App.exportFuelStatsJSON()" style="background:var(--accent-light);color:var(--accent);border:1px solid var(--accent);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;">
-          <i class="fas fa-file-code"></i> Yedek
-        </button>
-        <label style="background:var(--warning-light);color:var(--warning);border:1px solid var(--warning);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;">
-          <i class="fas fa-file-import"></i> Yükle
-          <input type="file" accept=".json" style="display:none;"
-                 onchange="App.importFuelStatsJSON(this.files[0]); this.value='';">
-        </label>
         </div>
       </div>
 
@@ -9273,7 +9151,7 @@ if (stats.count === 0) {
     const allGelirler = Calc._allGelirler().filter(g => g.tarih >= start && g.tarih <= end);
     const allGiderler = Calc._allGiderler().filter(g => g.tarih >= start && g.tarih <= end);
     const ayBazli = {};
-    [...allGelirler.map(x => ({...x, _tip:'gelir'})), ...allGiderler.map(x => ({...x, _tip:'gider'}))].forEach(tx => {
+    [...allGelirler.map(x=>({...x,_tip:'gelir'})), ...allGiderler.map(x=>({...x,_tip:'gider'}))].forEach(tx => {
       const key = SalaryMonth.keyOf(tx.tarih);
       if (!ayBazli[key]) ayBazli[key] = { gelir: 0, gider: 0, islem: 0 };
       if (tx._tip === 'gelir') ayBazli[key].gelir += Number(tx.miktar) || 0;
@@ -9776,238 +9654,7 @@ if (stats.count === 0) {
       Swal.fire({ icon: 'error', title: 'PDF Hatası', text: err.message || 'Rapor oluşturulamadı' });
     }
   },
-  /* ⛽ AKARYAKIT İSTATİSTİKLERİ — Bağımsız JSON export */
-  async exportFuelStatsJSON() {
-    try {
-      const stats = Calc.fuelStats();
-      if (stats.count === 0) {
-        showToast('ℹ️ Akaryakıt kaydı yok');
-        return;
-      }
 
-      const data = {
-        _type: 'ebha_akaryakit_analiz',
-        _version: '1.0',
-        appName: 'EBHA Mani',
-        exportedAt: new Date().toISOString(),
-
-        /* HAM KAYITLAR — ileride ana yedekle birleştirilebilir */
-        records: stats.items.map(i => ({
-          id: i.id,
-          tarih: i.tarih,
-          kategori: i.kategori,
-          miktar: i.miktar,
-          aciklama: i.aciklama || '',
-          fuel: i.fuel
-        })),
-
-        /* HESAPLANMIŞ İSTATİSTİKLER — referans/analiz amaçlı */
-        statistics: {
-          toplamDolum: stats.count,
-          lpg: {
-            dolum: stats.lpg.count,
-            toplamLitre: stats.lpg.totalLitre,
-            toplamTL:    stats.lpg.totalTL,
-            toplamKm:    stats.lpg.totalKm,
-            ortalamaL100:   stats.lpg.avgL100,
-            ortalamaTlKm:   stats.lpg.avgTlPerKm,
-            ortalamaFiyat:  stats.lpg.avgFiyat,
-            dagilim: stats.lpg.stats,
-            dolumAraligi: stats.lpg.dolumAraligi,
-            fiyatTrendi:  stats.lpg.fiyatTrend,
-            tuketimTrendi: stats.lpg.trend,
-            projeksiyon:  stats.lpg.projeksiyon,
-            enVerimli: stats.lpg.enEkonomik ? {
-              tarih: stats.lpg.enEkonomik.tarih,
-              l100: stats.lpg.enEkonomik._lpgL100
-            } : null,
-            enYuksek: stats.lpg.enPahali ? {
-              tarih: stats.lpg.enPahali.tarih,
-              l100: stats.lpg.enPahali._lpgL100
-            } : null,
-            aylik: stats.lpg.monthly.map(m => ({
-              donem: m.label,
-              litre: m.lpgLitre,
-              tutar: m.lpgTL,
-              km: m.km,
-              l100: m.avgL100
-            }))
-          },
-          benzin: {
-            dolum: stats.benzin.count,
-            toplamLitre: stats.benzin.totalLitre,
-            toplamTL:    stats.benzin.totalTL,
-            ortalamaFiyat: stats.benzin.avgFiyat,
-            fiyatTrendi: stats.benzin.fiyatTrend
-          }
-        }
-      };
-
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = Object.assign(document.createElement('a'), {
-        href: url,
-        download: `ebhamani_akaryakit_${dayjs().format('YYYY-MM-DD_HHmm')}.json`
-      });
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(`📥 ${stats.count} dolum + istatistikler yedeklendi`);
-    } catch (e) {
-      console.error('[exportFuelStatsJSON]', e);
-      Swal.fire({ icon: 'error', title: 'Yedek Hatası', text: e.message });
-    }
-  },
-  /* ⛽ AKARYAKIT JSON YEDEĞİNİ GERİ YÜKLE */
-async importFuelStatsJSON(file) {
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async (e) => {
-    try {
-      const raw = JSON.parse(e.target.result);
-
-      /* 1) Format doğrulama */
-      if (!raw || raw._type !== 'ebha_akaryakit_analiz') {
-        Swal.fire({
-          icon: 'error',
-          title: 'Geçersiz Dosya',
-          html: `<p>Bu dosya akaryakıt analizi yedeği değil.</p>
-                 <p style="font-size:12px;color:var(--text3);margin-top:6px;">
-                   Beklenen <code>"_type": "ebha_akaryakit_analiz"</code> alanı yok.
-                 </p>`,
-          confirmButtonText: 'Tamam'
-        });
-        return;
-      }
-
-      /* 2) Kayıt doğrulama */
-      const records = Array.isArray(raw.records) ? raw.records : [];
-      const valid = records.filter(r =>
-        r && typeof r === 'object' &&
-        r.id && r.tarih && r.miktar != null &&
-        r.fuel && typeof r.fuel === 'object'
-      );
-
-      if (!valid.length) {
-        Swal.fire({
-          icon: 'error',
-          title: 'Geçersiz Kayıt',
-          text: 'Dosyada geçerli akaryakıt kaydı bulunamadı.'
-        });
-        return;
-      }
-
-      /* 3) Mevcut ID'ler — aktif + tüm arşivler */
-      const existingIds = new Set();
-      state.giderler.forEach(g => existingIds.add(String(g.id)));
-      Object.values(state.archives).forEach(a => {
-        if (Array.isArray(a.giderler)) {
-          a.giderler.forEach(g => existingIds.add(String(g.id)));
-        }
-      });
-
-      /* 4) Yeni kayıtları ayır */
-      const yeniKayitlar = valid.filter(r => !existingIds.has(String(r.id)));
-
-      if (!yeniKayitlar.length) {
-        Swal.fire({
-          icon: 'info',
-          title: 'Yeni Kayıt Yok',
-          text: `${valid.length} kaydın tümü sistemde zaten mevcut.`
-        });
-        return;
-      }
-
-      /* 5) Onay */
-      const result = await Swal.fire({
-        icon: 'question',
-        title: '⛽ Akaryakıt Yedeği Yükle',
-        html: `<div style="text-align:left;">
-          <p>Dosyada <strong>${valid.length}</strong> kayıt bulundu.</p>
-          <div style="margin:12px 0;padding:10px;background:var(--surface2);border-radius:8px;font-size:12px;">
-            <div style="display:flex;justify-content:space-between;padding:3px 0;">
-              <span>Zaten mevcut:</span>
-              <strong style="color:var(--text3);">${valid.length - yeniKayitlar.length}</strong>
-            </div>
-            <div style="display:flex;justify-content:space-between;padding:3px 0;">
-              <span>Yeni eklenecek:</span>
-              <strong style="color:var(--accent);">${yeniKayitlar.length}</strong>
-            </div>
-          </div>
-          <div style="padding:10px;background:var(--primary-light);border-radius:8px;font-size:11.5px;line-height:1.6;color:var(--text2);">
-            ✅ Sadece <strong>yeni kayıtlar</strong> eklenecek. Mevcut verileriniz korunur. ID çakışması engellenir.
-          </div>
-        </div>`,
-        showCancelButton: true,
-        confirmButtonText: '✅ Yükle',
-        cancelButtonText: 'İptal',
-        width: Math.min(440, window.innerWidth - 24)
-      });
-      if (!result.isConfirmed) return;
-
-      /* 6) Dağıtım — aktif vs arşiv */
-      let activeAdded = 0;
-      let archiveAdded = 0;
-
-      yeniKayitlar.forEach(r => {
-        const item = {
-          id: r.id,
-          miktar: Number(r.miktar) || 0,
-          kategori: (r.kategori === 'Akaryakıt') ? 'Araç Yakıt' : (r.kategori || 'Araç Yakıt'),
-          tarih: r.tarih,
-          aciklama: r.aciklama || '',
-          fuel: r.fuel,
-          createdAt: r.createdAt || new Date().toISOString()
-        };
-
-        const monthKey = SalaryMonth.keyOf(r.tarih);
-
-        if (state.archives[monthKey]) {
-          if (!Array.isArray(state.archives[monthKey].giderler)) {
-            state.archives[monthKey].giderler = [];
-          }
-          state.archives[monthKey].giderler.push(item);
-          archiveAdded++;
-        } else {
-          state.giderler.push(item);
-          activeAdded++;
-        }
-      });
-
-      /* 7) Kaydet */
-      if (archiveAdded > 0) await saveArchives();
-
-      await addLog('json_import',
-        `Akaryakıt yedeği: ${yeniKayitlar.length} kayıt (${activeAdded} aktif, ${archiveAdded} arşiv)`,
-        { kaynak: 'fuel_json_import' });
-
-      /* 8) Başarı mesajı */
-      Swal.fire({
-        icon: 'success',
-        title: '✅ Yükleme Tamamlandı',
-        html: `<p><strong>${yeniKayitlar.length}</strong> akaryakıt kaydı eklendi.</p>
-               ${archiveAdded > 0
-                 ? `<p style="font-size:12px;color:var(--text3);margin-top:6px;">
-                      ${activeAdded} aktif listeye · ${archiveAdded} arşive
-                    </p>`
-                 : ''}`,
-        confirmButtonText: 'Tamam'
-      });
-
-      /* 9) Rapor sayfasını yenile */
-      await this.renderRapor();
-
-    } catch (err) {
-      console.error('[importFuelStatsJSON]', err);
-      Swal.fire({
-        icon: 'error',
-        title: 'Yükleme Hatası',
-        text: err.message || 'JSON formatı hatalı veya bozuk.'
-      });
-    }
-  };
-  reader.onerror = () => Swal.fire({ icon: 'error', title: 'Dosya Okunamadı' });
-  reader.readAsText(file);
-},
   /* ⛽ Akaryakıt Trend PNG */
   async exportFuelChartPNG() {
     try {
@@ -10868,10 +10515,6 @@ if (overdue) {
       }
 
       /* Yıl accordion'da aç */
-      /* 🎉 Aylık ritüel modalı — PDF hazırsa indirme seçeneği ile */
-      try { await this._showMonthlyRitual(targetKey); } catch(_) {}
-
-      /* Yıl accordion'da aç */
       const newYear = SalaryMonth.yearOf(targetKey);
       if (!this._archiveOpenYears) this._archiveOpenYears = new Set();
       this._archiveOpenYears.add(newYear);
@@ -11200,10 +10843,9 @@ if (overdue) {
     const counts = {};
     timeFiltered.forEach(l => { counts[l.category || 'diger'] = (counts[l.category || 'diger'] || 0) + 1; });
 
-const cats = [['tum', 'Tümü'], ['islem','İşlemler'], ['borc','Borç/Alacak'],
-              ['kategori','Kategori'], ['limit','Limit'], ['arsiv','Arşiv'],
-              ['arac','Araç'], ['gorev','Görev'],
-              ['veri','Veri'], ['sistem','Sistem']];
+    const cats = [['tum', 'Tümü'], ['islem','İşlemler'], ['borc','Borç/Alacak'],
+                  ['kategori','Kategori'], ['limit','Limit'], ['arsiv','Arşiv'],
+                  ['veri','Veri'], ['sistem','Sistem']];
 
     container.innerHTML = cats.map(([k, v]) => {
       const cnt = k === 'tum' ? timeFiltered.length : (counts[k] || 0);
@@ -11746,108 +11388,63 @@ const value = swalResult.value;
 async openBakimYapModal(vehicleId) {
   const v = state.araclar.find(a => a.id === vehicleId);
   if (!v) return;
-  const lastFuelKm = _getLastFuelKm();
+  const currentKm = _getLastFuelKm();
+  if (currentKm === 0) {
+    Swal.fire({ icon: 'warning', title: 'KM Bilgisi Yok', text: 'Önce bir akaryakıt kaydı ekleyin — güncel KM oradan alınır.', confirmButtonText: 'Tamam' });
+    return;
+  }
   const aralik = Number(v.yagBakimAralikKm) || 10000;
-
-  // Bakım türü seçenekleri
-  const digerBakimList = ['Yağ Bakımı', 'Lastik', 'Balata', 'Akü', 'Periyodik'];
-  const mevcutDiger = v.digerBakimlar || {};
 
   const { value } = await Swal.fire({
     title: '🛠️ Bakım Yapıldı',
     html: `<div style="text-align:left;">
-      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Bakım Türü</label>
-      <select id="bkTip" class="swal2-select" style="margin-bottom:10px;width:100%;">
-        ${digerBakimList.map(t => `<option value="${t}">${t}</option>`).join('')}
-      </select>
+      <div style="padding:12px;background:var(--accent-light);border-radius:10px;margin-bottom:12px;border:1px solid var(--accent);">
+        <div style="font-size:13px;font-weight:800;color:var(--accent);margin-bottom:6px;">
+          <i class="fas fa-car"></i> ${UI.escHtml(v.plaka)}
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;">
+          <span>Mevcut KM:</span>
+          <strong>${currentKm.toLocaleString('tr-TR')} km</strong>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;">
+          <span>Yeni hedef:</span>
+          <strong>${(currentKm + aralik).toLocaleString('tr-TR')} km</strong>
+        </div>
+      </div>
 
-      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">
-        Bakım KM'si
-        <span style="font-size:10px;color:#94a3b8;font-weight:400;">(son yakıt: ${lastFuelKm.toLocaleString('tr-TR')} km)</span>
-      </label>
-      <input id="bkKm" type="number" class="swal2-input"
-             value="${lastFuelKm > 0 ? lastFuelKm : ''}"
-             placeholder="Mevcut km" inputmode="numeric"
-             style="margin-bottom:10px;width:100%;">
+      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Bakım Tarihi</label>
+      <input id="bkTarih" type="date" class="swal2-input" value="${dayjs().format('YYYY-MM-DD')}" style="margin:0 0 10px 0;width:100%;">
 
-      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Bakım Aralığı (km)</label>
-      <input id="bkAralik" type="number" class="swal2-input"
-             value="${aralik}" inputmode="numeric"
-             style="margin-bottom:10px;width:100%;">
+      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Yapılan Yer / Servis</label>
+      <input id="bkYer" type="text" class="swal2-input" placeholder="örn. Toyota Yetkili Servis" style="margin:0 0 10px 0;width:100%;">
 
-      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Tarih</label>
-      <input id="bkTarih" type="date" class="swal2-input"
-             value="${dayjs().format('YYYY-MM-DD')}" style="margin-bottom:10px;width:100%;">
-
-      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Servis / Yer</label>
-      <input id="bkYer" type="text" class="swal2-input" placeholder="örn. Toyota Yetkili Servis"
-             style="margin-bottom:10px;width:100%;">
-
-      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Değişen Parçalar</label>
-      <textarea id="bkDegisiklikler" class="swal2-textarea" style="height:60px;margin-bottom:10px;width:100%;"
-                placeholder="Motor yağı, filtre..."></textarea>
+      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Değiştirilen Parçalar</label>
+      <textarea id="bkDegisiklikler" class="swal2-textarea" style="height:60px;margin-bottom:10px;width:100%;" placeholder="örn. Motor yağı, yağ filtresi, hava filtresi, polen filtresi"></textarea>
 
       <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Maliyet (TL)</label>
-      <input id="bkMaliyet" type="number" step="0.01" min="0" class="swal2-input"
-             placeholder="0,00" style="margin-bottom:10px;width:100%;">
+      <input id="bkMaliyet" type="number" step="0.01" min="0" class="swal2-input" placeholder="0,00" style="margin:0 0 10px 0;width:100%;">
+
+      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Notlar (opsiyonel)</label>
+      <textarea id="bkNotlar" class="swal2-textarea" style="height:50px;width:100%;" placeholder="Kısa not..."></textarea>
     </div>`,
     showCancelButton: true,
-    confirmButtonText: '✅ Kaydet',
+    confirmButtonText: '✅ Kaydet ve Sıfırla',
     cancelButtonText: 'İptal',
     width: Math.min(500, window.innerWidth - 24),
-    preConfirm: () => {
-      const km = parseInt(document.getElementById('bkKm').value);
-      if (!km || km <= 0) { Swal.showValidationMessage('Geçerli KM girin'); return false; }
-      if (lastFuelKm > 0 && km < lastFuelKm) {
-        Swal.showValidationMessage(`KM son yakıt kaydından (${lastFuelKm.toLocaleString('tr-TR')} km) küçük olamaz`);
-        return false;
-      }
-      return {
-        tip: document.getElementById('bkTip').value,
-        km,
-        aralik: parseInt(document.getElementById('bkAralik').value) || aralik,
-        tarih: document.getElementById('bkTarih').value,
-        yer: document.getElementById('bkYer').value.trim(),
-        degisiklikler: document.getElementById('bkDegisiklikler').value.trim(),
-        maliyet: document.getElementById('bkMaliyet').value
-      };
-    }
+    preConfirm: () => ({
+      tarih: document.getElementById('bkTarih').value,
+      yer: document.getElementById('bkYer').value.trim(),
+      degisiklikler: document.getElementById('bkDegisiklikler').value.trim(),
+      maliyet: document.getElementById('bkMaliyet').value,
+      notlar: document.getElementById('bkNotlar').value.trim()
+    })
   });
 
-  if (!value) return;
-
-  if (value.tip === 'Yağ Bakımı') {
-    await Vehicle.bakimYap(vehicleId, {
-      tarih: value.tarih,
-      yer: value.yer,
-      degisiklikler: value.degisiklikler,
-      maliyet: value.maliyet,
-      km: value.km,
-      aralik: value.aralik
-    });
-  } else {
-    // Diğer bakım türleri
-    const v2 = state.araclar.find(a => a.id === vehicleId);
-    if (!v2) return;
-    if (!v2.digerBakimlar) v2.digerBakimlar = {};
-    v2.digerBakimlar[value.tip] = { sonKm: value.km, aralikKm: value.aralik };
-    if (!v2.bakimGecmisi) v2.bakimGecmisi = [];
-    v2.bakimGecmisi.push({
-      id: Date.now() + Math.random(),
-      tarih: value.tarih,
-      km: value.km,
-      tip: value.tip,
-      yer: value.yer,
-      degisiklikler: value.degisiklikler,
-      maliyet: parseFloat(value.maliyet) || 0,
-      sonrakiBakimKm: value.km + value.aralik,
-      createdAt: new Date().toISOString()
-    });
-    await saveAraclar();
-    await addLog('arac_bakim', `${v2.plaka} ${value.tip} — ${value.km.toLocaleString('tr-TR')} km`);
+  if (value) {
+    await Vehicle.bakimYap(vehicleId, value);
+    showToast('✅ Bakım kaydedildi, sayaç sıfırlandı!');
+    await this.renderDashboard();
   }
-  showToast(`✅ ${value.tip} kaydedildi`);
-  await this.renderDashboard();
 },
 
 /* 🆕 Bakım Geçmişi Görüntüle */
@@ -11952,59 +11549,52 @@ async showBakimGecmisi(vehicleId) {
     if (el) el.innerHTML = renderHTML();
   };
 
-  const onPrev = () => {
+  this._bakimPagePrev = () => {
     if (this._bakimPage > 1) { this._bakimPage--; this._bakimRender(); }
   };
-  const onNext = () => {
+  this._bakimPageNext = () => {
     if (this._bakimPage < totalPages) { this._bakimPage++; this._bakimRender(); }
   };
-  this._bakimPagePrev = onPrev;
-  this._bakimPageNext = onNext;
 
   await Swal.fire({
     title: `📜 ${UI.escHtml(v.plaka)} — Bakım Geçmişi`,
     html: `<div id="bakimHistoryBody">${renderHTML()}</div>`,
     confirmButtonText: 'Kapat',
     width: Math.min(540, window.innerWidth - 20),
-    customClass: { popup: 'vehicle-form-popup' },
-    willClose: () => {
-      this._bakimPagePrev = null;
-      this._bakimPageNext = null;
-    }
+    customClass: { popup: 'vehicle-form-popup' }
   });
 },
-async _editVehicle(id) {
-  Swal.close();                                 // ← bu satırı ekle
-  await new Promise(r => setTimeout(r, 150));   // ← modal kapanma animasyonu için
-  const v = state.araclar.find(a => a.id === id);
-  if (v) return this._vehicleForm(v);
-},
+    async _editVehicle(id) {
+    const v = state.araclar.find(a => a.id === id);
+    if (v) return this._vehicleForm(v);
+  },
 
-async _deleteVehicle(id) {
-  const v = state.araclar.find(a => a.id === id);
-  if (!v) { showToast('⚠️ Araç bulunamadı'); return; }
+  /* 🆕 Araç sil */
+  async _deleteVehicle(id) {
+    const v = state.araclar.find(a => a.id === id);
+    if (!v) return;
 
-  const r = await Swal.fire({
-    icon: 'warning',
-    title: 'Aracı Sil',
-    html: `<p><strong>${UI.escHtml(v.plaka || '—')}</strong> aracı kalıcı olarak silinecek.</p>
-           <p style="font-size:12px;color:#94a3b8;margin-top:6px;">Bakım geçmişi de silinir. Bu işlem geri alınamaz.</p>`,
-    showCancelButton: true,
-    confirmButtonText: 'Evet, Sil',
-    confirmButtonColor: '#DC2626',
-    cancelButtonText: 'İptal',
-    width: Math.min(420, window.innerWidth - 24)
-  });
+    const r = await Swal.fire({
+      icon: 'warning',
+      title: 'Aracı Sil',
+      html: `<p><strong>${UI.escHtml(v.plaka || '—')}</strong> aracı kalıcı olarak silinecek.</p>
+             <p style="font-size:12px;color:#94a3b8;margin-top:6px;">Bakım geçmişi de silinir. Bu işlem geri alınamaz.</p>`,
+      showCancelButton: true,
+      confirmButtonText: 'Evet, Sil',
+      confirmButtonColor: '#DC2626',
+      cancelButtonText: 'İptal',
+      width: Math.min(420, window.innerWidth - 24)
+    });
 
-  if (!r.isConfirmed) return;
+    if (!r.isConfirmed) return;
 
-  state.araclar = state.araclar.filter(a => a.id !== id);
-  await saveAraclar();
-  await addLog('arac_sil', v.plaka || '—');
-  showToast('🗑️ Araç silindi');
-  await this.openVehicleModal();
-  if (this.currentPage === 'dashboard') await this.renderDashboard();
-},
+    state.araclar = state.araclar.filter(a => a.id !== id);
+    await saveAraclar();
+    await addLog('arac_sil', v.plaka || '—');
+    showToast('🗑️ Araç silindi');
+    await this.openVehicleModal();
+    if (this.currentPage === 'dashboard') await this.renderDashboard();
+  },
   /* ══════════════════════════════════════
      AYARLAR
   ══════════════════════════════════════ */
@@ -12297,17 +11887,6 @@ async _deleteVehicle(id) {
       if (maasGun < 1 || maasGun > 28) {
         Swal.showValidationMessage('Maaş günü 1 ile 28 arasında olmalı');
         return false;
-      }
-      // ⚠️ Maaş günü değişimi geçmiş tüm dönem anahtarlarını kaydırır
-      const eskiGun = Number(state.ayarlar.maasGun) || 15;
-      if (maasGun !== eskiGun) {
-        const onay = window.confirm(
-          `Maaş günü ${eskiGun} → ${maasGun} olarak değişecek.\n\n` +
-          `Bu, tüm geçmiş kayıtların hangi maaş dönemine ait olduğunu değiştirir. ` +
-          `Arşivlenmemiş eski kayıtlar yanlış dönemde görünebilir.\n\n` +
-          `Devam etmek istiyor musunuz?`
-        );
-        if (!onay) { Swal.showValidationMessage('İptal edildi'); return false; }
       }
       return {
         varsayilanRaporAraligi: raEl?.value || 'ay',
@@ -12928,20 +12507,15 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
     }
   },
 
-async exportToJSON() {
+  async exportToJSON() {
     try {
       const data = {
-        version: '6.1',                                    // ⬅️ yükselt
+        version: '6.0',
         appName: 'EBHA Mani',
         exportDate: new Date().toISOString(),
-
-        // ─── ANA VERİLER ───
         gelirler:      state.gelirler,
-        giderler:      state.giderler,          // ⛽ yakıt detayları bunun içinde
+        giderler:      state.giderler,
         borcalacaklar: state.borcalacaklar,
-        gorevler:      state.gorevler,          // ✅ YENİ
-
-        // ─── YAPILANDIRMA ───
         kategoriler:   state.kategoriler,
         limitler:      state.limitler,
         ayarlar:       {
@@ -12950,15 +12524,8 @@ async exportToJSON() {
           ceyrekAltinFiyati:      state.ayarlar.ceyrekAltinFiyati,
           maasGun:                state.ayarlar.maasGun || 15
         },
-
-        // ─── ARŞİV + ARAÇ + BİLDİRİM ───
         archives:      state.archives,
         araclar:       state.araclar,
-        notifications: state.notifications,      // ✅ YENİ
-
-        // ─── HESAPLANMIŞ SNAPSHOT (bilgi amaçlı, restore için değil) ───
-        fuelStats:     Calc.fuelStats(),         // ✅ YENİ
-
         logs:          state.logs.slice(0, 100)
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type:'application/json' });
@@ -12967,16 +12534,15 @@ async exportToJSON() {
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       localStorage.setItem('last_backup_date', new Date().toISOString());
-      _lastBackupTime = Date.now();
+      _lastBackupTime = Date.now();   // 🆕 auto backup timer'ı sıfırla
 
       const stats = {
         gelir: state.gelirler.length,
         gider: state.giderler.length,
-        borc:  state.borcalacaklar.length,
-        gorev: state.gorevler.length,                    // ✅
+        borc: state.borcalacaklar.length,
         arsiv: Object.keys(state.archives).length
       };
-      showToast(`💾 Yedek alındı! (${stats.gelir} gelir · ${stats.gider} gider · ${stats.borc} borç · ${stats.gorev} görev · ${stats.arsiv} arşiv)`);
+      showToast(`💾 Yedek alındı! (${stats.gelir} gelir · ${stats.gider} gider · ${stats.borc} borç · ${stats.arsiv} arşiv)`);
     } catch (e) {
       console.error('[exportToJSON] Hata:', e);
       Swal.fire({ icon: 'error', title: 'Yedek Hatası', text: e.message || 'Yedek alınamadı' });
@@ -13050,29 +12616,7 @@ async exportToJSON() {
             a && typeof a === 'object' && a.plaka
           ).map(a => ({ ...a, id: a.id || Date.now() + Math.random() }));
         }
-
-        /* 🆕 GÖREVLER */
-        let newGorevler = [];
-        let gorevlerDosyadaVar = Array.isArray(data.gorevler);
-        if (gorevlerDosyadaVar) {
-          newGorevler = data.gorevler
-            .filter(g => g && typeof g === 'object' && g.baslik && String(g.baslik).trim())
-            .map(g => ({
-              id: g.id || (Date.now() + Math.random()),
-              baslik: String(g.baslik).trim(),
-              aciklama: typeof g.aciklama === 'string' ? g.aciklama : '',
-              oncelik: ['dusuk','normal','yuksek','kritik'].includes(g.oncelik) ? g.oncelik : 'normal',
-              tarih: g.tarih || null,
-              tamamlandi: !!g.tamamlandi,
-              tamamlanmaTarihi: g.tamamlanmaTarihi || null,
-              arsivlendi: !!g.arsivlendi,
-              arsivTarihi: g.arsivTarihi || null,
-              olusturulma: g.olusturulma || new Date().toISOString(),
-              guncellenme: g.guncellenme || new Date().toISOString(),
-            }));
-        }
-
-        let newAyarlar = { ...state.ayarlar };        // ← sonra buraya
+        let newAyarlar = { ...state.ayarlar };
         if (data.ayarlar && typeof data.ayarlar === 'object') {
           const mg = parseInt(data.ayarlar.maasGun, 10);
           newAyarlar = {
@@ -13104,9 +12648,6 @@ async exportToJSON() {
               </div>
               <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;">
                 <span>Araçlar:</span><strong>${newAraclar.length}</strong>
-              </div>
-              <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;">
-                <span>Görevler:</span><strong>${gorevlerDosyadaVar ? newGorevler.length : '— (dosyada yok)'}</strong>
               </div>
             </div>
             <p style="font-size:12px;color:#DC2626;font-weight:600;">⚠️ Mevcut verileriniz TAMAMEN DEĞİŞTİRİLECEK!</p>
@@ -13151,16 +12692,9 @@ async exportToJSON() {
         state.archives      = newArchives;
         state.ayarlar       = newAyarlar;
         state.araclar       = newAraclar;
-
-        /* 🆕 Görevler — dosyada varsa değiştir, yoksa koru */
-        if (gorevlerDosyadaVar) {
-          state.gorevler = newGorevler;
-        }
-
         state.logs          = [];
 
         await saveAllData();
-        
         /* 🆕 Kategori versiyonunu SET et — import edilen özel kategoriler korunsun.
            Eski 'Akaryakıt' yukarıda zaten 'Araç Yakıt'a çevrildi, Bug 1 geri dönmez. */
         localStorage.setItem('kat_version', String(KAT_VERSION));
@@ -13893,7 +13427,6 @@ async exportToJSON() {
     `;
 
     /* ═══ HIZLI EKLE ═══ */
-    /* ═══ HIZLI EKLE ═══ */
     const quickAddHTML = `
       <div class="task-quick-add">
         <input type="text" id="quickTaskInput" class="task-quick-input"
@@ -13906,23 +13439,6 @@ async exportToJSON() {
                 style="background:var(--surface);color:var(--primary);border:1px solid var(--primary);">
           <i class="fas fa-sliders"></i>
         </button>
-      </div>
-    `;
-
-    /* ═══ GÖREV JSON YEDEK ═══ */
-    const gorevYedekHTML = `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px;">
-        <button class="btn btn-ghost btn-sm" onclick="App.exportGorevlerJSON()"
-                style="font-size:11px;height:34px;" title="Görevleri JSON olarak indir">
-          <i class="fas fa-download"></i> Görevleri Yedekle
-        </button>
-        <label class="btn btn-ghost btn-sm"
-               style="font-size:11px;height:34px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;margin:0;"
-               title="JSON'dan görev yükle">
-          <i class="fas fa-upload"></i> Görev Yükle
-          <input type="file" accept=".json" style="display:none;"
-                 onchange="App.importGorevlerJSON(this.files[0]); this.value='';">
-        </label>
       </div>
     `;
 
@@ -14011,7 +13527,6 @@ async exportToJSON() {
     document.getElementById('view').innerHTML = `<div class="page-in">
       ${statHTML}
       ${quickAddHTML}
-      ${gorevYedekHTML}       <!-- ✅ YENİ -->
       ${tabsHTML}
       ${searchSortHTML}
       ${priFilterHTML}
@@ -14181,6 +13696,7 @@ async exportToJSON() {
 
     return (b.olusturulma || '').localeCompare(a.olusturulma || '');
   },
+
   _renderTaskCard(g) {
     const pri = GOREV_ONCELIK[g.oncelik] || GOREV_ONCELIK.normal;
     const rel = TaskDate.relative(g.tarih);
@@ -14222,41 +13738,6 @@ async exportToJSON() {
       </div>
     `;
   },
-/* ═══════════════════════════════════════════════════════════════
-   saveFile — iOS/Android'de önce Web Share API, fallback <a download>
-   Blob verilir → kullanıcıya kaydetme seçenekleri sunar.
-   ═══════════════════════════════════════════════════════════════ */
-async saveFile(blob, filename) {
-  // 1) Web Share API (iOS 15+, Android Chrome)
-  try {
-    if (navigator.canShare) {
-      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
-      if (navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: filename });
-        return { ok: true, method: 'share' };
-      }
-    }
-  } catch (e) {
-    if (e && e.name === 'AbortError') return { ok: false, cancelled: true };
-    // share başarısız → fallback dene
-  }
-
-  // 2) Fallback: <a download>
-  try {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-    return { ok: true, method: 'download' };
-  } catch (e) {
-    return { ok: false, error: e };
-  }
-},
 
   async _toggleTaskComplete(id) {
     const g = state.gorevler.find(x => x.id == id);
@@ -14309,158 +13790,7 @@ async saveFile(blob, filename) {
       showToast(`📦 ${n} görev arşivlendi`);
     }
   },
-  /* 🎯 GÖREV BAĞIMSIZ JSON EXPORT */
-  async exportGorevlerJSON() {
-    try {
-      if (!state.gorevler.length) {
-        showToast('ℹ️ Yedeklenecek görev yok');
-        return;
-      }
-      const data = {
-        _type: 'ebha_gorevler_backup',
-        _version: '1.0',
-        appName: 'EBHA Mani',
-        exportedAt: new Date().toISOString(),
-        count: state.gorevler.length,
-        ozet: {
-          aktif:      state.gorevler.filter(g => !g.tamamlandi && !g.arsivlendi).length,
-          tamamlanan: state.gorevler.filter(g => g.tamamlandi && !g.arsivlendi).length,
-          arsiv:      state.gorevler.filter(g => g.arsivlendi).length
-        },
-        gorevler: state.gorevler
-      };
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = Object.assign(document.createElement('a'), {
-        href: url,
-        download: `ebhamani_gorevler_${dayjs().format('YYYY-MM-DD_HHmm')}.json`
-      });
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(`📥 ${state.gorevler.length} görev yedeklendi`);
-    } catch (e) {
-      console.error('[exportGorevlerJSON]', e);
-      Swal.fire({ icon: 'error', title: 'Yedek Hatası', text: e.message || 'Görevler yedeklenemedi' });
-    }
-  },
 
-  /* 🎯 GÖREV BAĞIMSIZ JSON IMPORT */
-  async importGorevlerJSON(file) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-      try {
-        const raw = JSON.parse(e.target.result);
-
-        /* 3 format desteklenir:
-           1) { _type: 'ebha_gorevler_backup', gorevler: [...] }
-           2) { gorevler: [...] }   (ana yedekten alınmış kısım)
-           3) [...]                 (sadece dizi) */
-        let kaynak = [];
-        if (Array.isArray(raw)) {
-          kaynak = raw;
-        } else if (raw && Array.isArray(raw.gorevler)) {
-          kaynak = raw.gorevler;
-        }
-
-        const valid = kaynak.filter(g =>
-          g && typeof g === 'object' &&
-          g.baslik && String(g.baslik).trim()
-        );
-
-        if (!valid.length) {
-          Swal.fire({
-            icon: 'error',
-            title: 'Geçersiz Dosya',
-            text: 'Bu dosyada geçerli görev bulunamadı (en az "baslik" alanı olmalı).'
-          });
-          return;
-        }
-
-        const mevcutAdet = state.gorevler.length;
-
-        const result = await Swal.fire({
-          icon: 'question',
-          title: '🎯 Görevleri Yükle',
-          html: `<div style="text-align:left;">
-            <p><strong>${valid.length}</strong> geçerli görev bulundu.</p>
-            <div style="margin:12px 0;padding:10px;background:var(--surface2);border-radius:8px;font-size:12px;">
-              <div style="display:flex;justify-content:space-between;padding:3px 0;">
-                <span>Mevcut görev:</span><strong>${mevcutAdet}</strong>
-              </div>
-              <div style="display:flex;justify-content:space-between;padding:3px 0;">
-                <span>Yüklenecek:</span><strong style="color:var(--primary);">${valid.length}</strong>
-              </div>
-            </div>
-            <div style="padding:10px;background:var(--primary-light);border-radius:8px;font-size:11.5px;line-height:1.6;color:var(--text2);">
-              <strong>🔀 Birleştir:</strong> Mevcut görevler korunur, yeniler eklenir (ID çakışması engellenir).<br>
-              <strong style="color:var(--danger);">♻️ Değiştir:</strong> Mevcut tüm görevler silinir, sadece yüklenen kalır.
-            </div>
-          </div>`,
-          showDenyButton: true,
-          showCancelButton: true,
-          confirmButtonText: '🔀 Birleştir',
-          denyButtonText: '♻️ Değiştir',
-          cancelButtonText: 'İptal',
-          denyButtonColor: '#DC2626',
-          width: Math.min(480, window.innerWidth - 24)
-        });
-
-        if (result.isDismissed) return;
-
-        const isReplace = result.isDenied;
-
-        const hazir = valid.map(g => ({
-          id: g.id || (Date.now() + Math.random()),
-          baslik: String(g.baslik).trim(),
-          aciklama: typeof g.aciklama === 'string' ? g.aciklama : '',
-          oncelik: ['dusuk','normal','yuksek','kritik'].includes(g.oncelik) ? g.oncelik : 'normal',
-          tarih: g.tarih || null,
-          tamamlandi: !!g.tamamlandi,
-          tamamlanmaTarihi: g.tamamlanmaTarihi || null,
-          arsivlendi: !!g.arsivlendi,
-          arsivTarihi: g.arsivTarihi || null,
-          olusturulma: g.olusturulma || new Date().toISOString(),
-          guncellenme: g.guncellenme || new Date().toISOString(),
-        }));
-
-        let eklenenAdet = 0;
-        if (isReplace) {
-          state.gorevler = hazir;
-          eklenenAdet = hazir.length;
-        } else {
-          const mevcutIds = new Set(state.gorevler.map(g => String(g.id)));
-          const yeni = hazir.filter(g => !mevcutIds.has(String(g.id)));
-          state.gorevler = [...state.gorevler, ...yeni];
-          eklenenAdet = yeni.length;
-        }
-
-        await saveGorevler();
-        await addLog('gorev_import',
-          `JSON ${isReplace ? 'değiştirdi' : 'birleştirdi'}: ${eklenenAdet} görev`,
-          { kaynak: 'gorev_json_import' });
-
-        showToast(
-          isReplace
-            ? `✅ ${eklenenAdet} görev yüklendi (önceki ${mevcutAdet} silindi)`
-            : `✅ ${eklenenAdet} görev birleştirildi`
-        );
-
-        this._updateTaskBadge();
-        await this.renderGorevler();
-
-      } catch (err) {
-        console.error('[importGorevlerJSON]', err);
-        Swal.fire({
-          icon: 'error',
-          title: 'Geçersiz Dosya',
-          text: err.message || 'JSON formatı hatalı veya bozuk.'
-        });
-      }
-    };
-    reader.onerror = () => Swal.fire({ icon: 'error', title: 'Dosya Okunamadı' });
-    reader.readAsText(file);
-  },
   async _bulkDeleteArsiv() {
     const arsiv = state.gorevler.filter(g => g.arsivlendi);
     if (!arsiv.length) return;
@@ -14496,11 +13826,11 @@ async saveFile(blob, filename) {
     }
   },
 
-async openGorevForm(id = null) {
-  const eski = id ? state.gorevler.find(g => g.id == id) : null;
-  this._taskFormTemp = {
-    oncelik: eski?.oncelik || 'normal'
-  };
+  async openGorevForm(id = null) {
+    const eski = id ? state.gorevler.find(g => g.id == id) : null;
+    this._taskFormTemp = {
+      oncelik: eski?.oncelik || 'normal'
+    };
 
     const priChipsHTML = [
       { key: 'dusuk',  label: 'Düşük',  icon: 'fa-arrow-down' },
@@ -14550,12 +13880,12 @@ async openGorevForm(id = null) {
           Swal.showValidationMessage('Başlık zorunlu');
           return false;
         }
-          return {
-            baslik,
-            aciklama: document.getElementById('tfAciklama').value.trim(),
-            oncelik: this._taskFormTemp.oncelik,
-            tarih: document.getElementById('tfTarih').value || null
-          };
+        return {
+          baslik,
+          aciklama: document.getElementById('tfAciklama').value.trim(),
+          oncelik: this._taskFormTemp.oncelik,
+          tarih: document.getElementById('tfTarih').value || null
+        };
       }
     });
 
@@ -14579,7 +13909,8 @@ async openGorevForm(id = null) {
     await this.renderGorevler();
   },
 
-_taskFormTemp: { oncelik: 'normal' },
+  _taskFormTemp: { kategori: 'diger', oncelik: 'normal', altGorevler: [] },
+
 
 
   _taskFormSetPri(p) {
@@ -14589,7 +13920,53 @@ _taskFormTemp: { oncelik: 'normal' },
     });
   },
 
+  _taskFormAddSub() {
+    const inp = document.getElementById('tfAltGorevInput');
+    if (!inp) return;
+    const val = inp.value.trim();
+    if (!val) { inp.focus(); return; }
+    this._taskFormTemp.altGorevler.push({
+      id: Date.now() + Math.random(),
+      text: val,
+      tamamlandi: false
+    });
+    inp.value = '';
+    inp.focus();
+    this._taskFormRenderSubs();
+  },
 
+  _taskFormRenderSubs() {
+    const list = document.getElementById('tfAltGorevList');
+    if (!list) return;
+    const subs = this._taskFormTemp.altGorevler;
+    if (!subs.length) {
+      list.innerHTML = '<div style="font-size:11px;color:var(--text3);font-style:italic;padding:4px 0;">Henüz alt görev yok</div>';
+      return;
+    }
+    list.innerHTML = subs.map(s => `
+      <div class="task-subtask-row">
+        <div class="task-subtask-check${s.tamamlandi ? ' checked' : ''}"
+             onclick="App._taskFormToggleSub(${s.id})">
+          <i class="fas fa-check"></i>
+        </div>
+        <span class="task-subtask-text${s.tamamlandi ? ' done' : ''}">${UI.escHtml(s.text)}</span>
+        <button type="button" class="task-subtask-del" onclick="App._taskFormDeleteSub(${s.id})">
+          <i class="fas fa-times"></i>
+        </button>
+      </div>
+    `).join('');
+  },
+
+  _taskFormToggleSub(id) {
+    const s = this._taskFormTemp.altGorevler.find(x => x.id == id);
+    if (s) s.tamamlandi = !s.tamamlandi;
+    this._taskFormRenderSubs();
+  },
+
+  _taskFormDeleteSub(id) {
+    this._taskFormTemp.altGorevler = this._taskFormTemp.altGorevler.filter(x => x.id != id);
+    this._taskFormRenderSubs();
+  },
   async openGorevDetay(id) {
     const g = state.gorevler.find(x => x.id == id);
     if (!g) return;
@@ -14901,11 +14278,12 @@ async function _loadPdfFonts(doc) {
       }
       console.log('[PDF] ✅ Fontlar indirildi');
     }
+    // ⬇️ BUNLAR EKSİK — geri ekle:
     for (const f of _pdfFontData) {
       doc.addFileToVFS(f.name, f.b64);
       doc.addFont(f.name, f.alias, f.style);
     }
-    return true;
+    return true;      // ⬅️ BU DA EKSİK
   } catch (e) {
     _pdfFontFailed = true;
     _pdfFontData = null;
