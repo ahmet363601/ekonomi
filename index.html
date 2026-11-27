@@ -3914,6 +3914,83 @@ input[type="month"].form-input,
 </nav>
 
 <script>
+<!-- ═══════════════════════════════════════════════════════════════
+     EBHA NAV FIX v2 — Kalıcı (Sayfa Yenilemelerinde de Çalışır)
+     ═══════════════════════════════════════════════════════════════ -->
+<script>
+(function(){
+  'use strict';
+  var log = function(msg){ console.log('%c[NAV-FIX]', 'color:#047857;font-weight:bold', msg); };
+
+  function install() {
+    var btn = document.querySelector('.nav-btn[data-page="accounts"]');
+    if (!btn) { setTimeout(install, 300); return; }
+    if (btn.__navFixed) { log('✓ Zaten kurulu'); return; }
+
+    // Butonu klonla → eski listener'lar temizlenir
+    var newBtn = btn.cloneNode(true);
+    btn.parentNode.replaceChild(newBtn, btn);
+    newBtn.__navFixed = true;
+
+    newBtn.addEventListener('click', function(e){
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      // Tüm sayfaları gizle
+      document.querySelectorAll('[id^="page-"]').forEach(function(el){
+        if (el.id !== 'page-accounts') el.style.display = 'none';
+      });
+
+      // Hesaplar sayfasını göster
+      var pg = document.getElementById('page-accounts');
+      if (pg) {
+        pg.style.display = 'block';
+        pg.classList.add('page-in');
+      }
+
+      // Nav aktif güncelle
+      document.querySelectorAll('.nav-btn').forEach(function(b){
+        b.classList.toggle('active', b.dataset.page === 'accounts');
+      });
+
+      // Başlık
+      var t = document.getElementById('page-title');
+      if (t) t.textContent = 'Hesaplar & Kartlar';
+
+      // İçerik render
+      if (window.renderAccountsPage) {
+        try { window.renderAccountsPage(); }
+        catch(err) { console.error('[NAV-FIX] render hata:', err); }
+      }
+
+      window.scrollTo(0, 0);
+    });
+
+    // Diğer nav butonları accounts'u gizlesin
+    document.querySelectorAll('.nav-btn:not([data-page="accounts"])').forEach(function(b){
+      if (b.__otherFixed) return;
+      var c = b.cloneNode(true);
+      b.parentNode.replaceChild(c, b);
+      c.__otherFixed = true;
+      c.addEventListener('click', function(){
+        var pg = document.getElementById('page-accounts');
+        if (pg) pg.style.display = 'none';
+      });
+    });
+
+    log('✓ Kalıcı fix yüklendi');
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function(){ setTimeout(install, 500); });
+  } else {
+    setTimeout(install, 500);
+  }
+
+  // Sayfa geç yüklenirse tekrar dene
+  window.addEventListener('load', function(){ setTimeout(install, 800); });
+})();
+</script>
 window.addEventListener('error', (e) => {
   console.error('[Global Error]', e.error || e.message);
 });
