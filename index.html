@@ -3582,6 +3582,281 @@ input[type="month"].form-input,
     background: var(--surface2) !important;
   }
 }
+/* ═══════════════════════════════════════════════════════════════
+   🏦 HESAP & KART YÖNETİMİ — v6.2 (Self-Contained)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── TOPLAM BORÇ/ALACAK ÖZET ─── */
+.debt-summary-hero {
+  background: linear-gradient(135deg, #0F2A5C 0%, #0A1F44 60%, #081B3E 100%);
+  border-radius: var(--radius);
+  padding: 18px 18px 16px;
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(15,42,92,.20);
+  margin-bottom: 14px;
+  position: relative; overflow: hidden;
+}
+.debt-summary-hero::before {
+  content: ''; position: absolute;
+  top: -40%; right: -10%;
+  width: 180px; height: 180px;
+  background: rgba(255,255,255,.05);
+  border-radius: 50%; pointer-events: none;
+}
+.debt-summary-title {
+  font-size: 10.5px; font-weight: 600; opacity: .72;
+  letter-spacing: .9px; text-transform: uppercase; margin-bottom: 4px;
+}
+.debt-summary-total {
+  font-family: 'Inter', sans-serif;
+  font-size: 28px; font-weight: 800;
+  letter-spacing: -1px; line-height: 1;
+  margin-bottom: 12px; font-variant-numeric: tabular-nums;
+}
+.debt-summary-total.pos { color: #34D399; }
+.debt-summary-total.neg { color: #F87171; }
+.debt-breakdown {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px;
+}
+.debt-breakdown-item {
+  background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 10px; padding: 8px 10px;
+}
+.debt-breakdown-label {
+  font-size: 9.5px; opacity: .7; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .5px; margin-bottom: 2px;
+}
+.debt-breakdown-value {
+  font-family: 'Inter', sans-serif;
+  font-size: 14px; font-weight: 800;
+  font-variant-numeric: tabular-nums; letter-spacing: -.3px;
+}
+.debt-breakdown-value.bank   { color: #FCA5A5; }
+.debt-breakdown-value.person { color: #FCD34D; }
+.debt-summary-net {
+  display: flex; justify-content: space-between; align-items: center;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255,255,255,.15);
+  font-size: 11.5px; opacity: .85;
+}
+.debt-summary-net strong {
+  font-family: 'Inter', sans-serif;
+  font-size: 14px; font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.debt-summary-net strong.pos { color: #34D399; }
+.debt-summary-net strong.neg { color: #F87171; }
+
+/* ─── CHIP'LER ─── */
+.account-chips {
+  display: flex; gap: 6px; overflow-x: auto;
+  padding-bottom: 6px; margin-bottom: 12px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.account-chips::-webkit-scrollbar { display: none; }
+
+/* ─── HESAP KARTI ─── */
+.account-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 14px 12px;
+  margin-bottom: 10px;
+  position: relative; overflow: hidden;
+  transition: var(--transition);
+}
+.account-card::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+}
+.account-card.t-checking::before            { background: linear-gradient(180deg,#2563EB,#4A7BC8); }
+.account-card.t-credit_card::before         { background: linear-gradient(180deg,#B91C1C,#EF4444); }
+.account-card.t-overdraft::before           { background: linear-gradient(180deg,#0369A1,#38BDF8); }
+.account-card.t-cash::before                { background: linear-gradient(180deg,#047857,#10B981); }
+.account-card.t-personal_debt::before       { background: linear-gradient(180deg,#92400E,#F59E0B); }
+.account-card.t-personal_receivable::before { background: linear-gradient(180deg,#047857,#34D399); }
+.account-card:active { transform: scale(.985); }
+.account-head {
+  display: flex; align-items: flex-start; gap: 11px; margin-bottom: 12px;
+}
+.account-icon {
+  width: 42px; height: 42px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px; flex-shrink: 0; color: #fff;
+}
+.account-info { flex: 1; min-width: 0; }
+.account-name {
+  font-family: 'Inter', sans-serif;
+  font-size: 14px; font-weight: 700; color: var(--text);
+  letter-spacing: -.2px; margin-bottom: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.account-sub {
+  font-size: 11px; color: var(--text3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.account-actions { display: flex; gap: 5px; flex-shrink: 0; }
+.account-action-btn {
+  width: 30px; height: 30px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface2);
+  color: var(--text2); font-size: 11px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: var(--transition); position: relative;
+  -webkit-tap-highlight-color: transparent;
+}
+.account-action-btn::before { content: ''; position: absolute; inset: -7px; }
+.account-action-btn:active { transform: scale(.88); }
+.account-action-btn.edit:hover {
+  background: var(--primary-light); color: var(--primary); border-color: var(--primary);
+}
+.account-action-btn.del:hover {
+  background: var(--danger-light); color: var(--danger); border-color: var(--danger);
+}
+.account-metrics {
+  display: grid; grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px; margin-bottom: 10px;
+}
+.account-metric {
+  background: var(--surface2); border-radius: 8px;
+  padding: 8px 8px 6px; border: 1px solid var(--border); min-width: 0;
+}
+.account-metric-label {
+  font-size: 9px; font-weight: 700; color: var(--text3);
+  text-transform: uppercase; letter-spacing: .3px; margin-bottom: 3px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.account-metric-value {
+  font-family: 'Inter', sans-serif;
+  font-size: 13px; font-weight: 800; color: var(--text);
+  font-variant-numeric: tabular-nums; letter-spacing: -.3px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.account-metric-value.green  { color: var(--accent); }
+.account-metric-value.red    { color: var(--danger); }
+.account-metric-value.amber  { color: var(--warning); }
+.account-metric-value.blue   { color: var(--primary); }
+.account-usage { margin-top: 4px; }
+.account-usage-head {
+  display: flex; justify-content: space-between;
+  font-size: 10px; color: var(--text3); font-weight: 600; margin-bottom: 4px;
+}
+.account-usage-track {
+  height: 5px; background: var(--surface3); border-radius: 99px; overflow: hidden;
+}
+.account-usage-bar {
+  height: 100%; border-radius: 99px;
+  transition: width .4s ease, background .2s ease;
+}
+.account-usage-bar.low    { background: var(--accent); }
+.account-usage-bar.medium { background: var(--warning); }
+.account-usage-bar.high   { background: var(--danger); }
+.account-pay-btn {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; height: 34px; border-radius: 9px;
+  border: 1px solid var(--primary);
+  background: var(--primary-light); color: var(--primary);
+  font-size: 11.5px; font-weight: 700; cursor: pointer; margin-top: 10px;
+  transition: var(--transition); font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.account-pay-btn:active { transform: scale(.97); }
+.account-pay-btn:hover { background: var(--primary); color: #fff; }
+.account-warn {
+  display: flex; align-items: center; gap: 6px;
+  padding: 7px 10px; background: var(--danger-light);
+  border-radius: 8px; font-size: 11px; color: var(--danger);
+  font-weight: 600; margin-top: 8px;
+  border: 1px solid rgba(185,28,28,.20);
+}
+.account-warn.amber {
+  background: var(--warning-light); color: var(--warning);
+  border-color: rgba(146,64,14,.20);
+}
+.account-warn i { font-size: 12px; }
+
+/* ─── MODAL FORMU ─── */
+.acc-form { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.acc-type-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.acc-type-btn {
+  display: flex; align-items: center; gap: 8px;
+  padding: 11px 10px; border-radius: 10px;
+  border: 1.5px solid var(--border); background: var(--surface2);
+  color: var(--text2); font-size: 11.5px; font-weight: 700;
+  cursor: pointer; transition: var(--transition);
+  text-align: left; font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.acc-type-btn i { font-size: 14px; flex-shrink: 0; }
+.acc-type-btn:active { transform: scale(.97); }
+.acc-type-btn.active {
+  background: var(--primary); border-color: var(--primary);
+  color: #fff; box-shadow: 0 2px 8px rgba(15,42,92,.25);
+}
+.acc-type-btn.active i { color: #fff; }
+.acc-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.acc-form-field { display: flex; flex-direction: column; gap: 5px; }
+.acc-form-label {
+  font-size: 11px; font-weight: 700; color: var(--text2);
+  letter-spacing: .2px; text-transform: uppercase;
+}
+.acc-form-input {
+  width: 100%; padding: 11px 13px;
+  border: 1.5px solid var(--border); border-radius: 10px;
+  font-size: 16px; color: var(--text); background: var(--surface);
+  font-family: inherit; transition: var(--transition);
+  box-sizing: border-box; -webkit-appearance: none;
+}
+.acc-form-input:focus {
+  outline: none; border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-light);
+}
+.acc-form-input[type="date"] { -webkit-appearance: auto; appearance: auto; }
+.acc-form-hint {
+  font-size: 10.5px; color: var(--text3); line-height: 1.4; padding: 2px 2px 0;
+}
+.pay-modal-info {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 14px; background: var(--surface2); border-radius: 10px;
+  margin-bottom: 12px; border: 1px solid var(--border);
+}
+.pay-modal-info-label {
+  font-size: 10.5px; font-weight: 700; color: var(--text3);
+  text-transform: uppercase; letter-spacing: .4px; margin-bottom: 3px;
+}
+.pay-modal-info-value {
+  font-family: 'Inter', sans-serif;
+  font-size: 16px; font-weight: 800; color: var(--text);
+  font-variant-numeric: tabular-nums; letter-spacing: -.3px;
+}
+.pay-modal-info-value.red { color: var(--danger); }
+
+/* ─── 7 BUTONLU NAV İÇİN ─── */
+#bottom-nav .nav-inner { gap: 0; padding: 6px 0; }
+.nav-btn { padding: 6px 2px; }
+.nav-btn span { font-size: 9px; }
+.nav-btn i { font-size: 17px; }
+@media (max-width: 400px) {
+  .nav-btn span { font-size: 8.5px; }
+  .nav-btn i { font-size: 16px; }
+}
+
+/* ─── DARK MODE ─── */
+@media (prefers-color-scheme: dark) {
+  .debt-summary-hero {
+    background: linear-gradient(135deg, #1A2E55 0%, #0F1E3A 100%);
+    box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  }
+  .account-metric { background: var(--surface3); }
+  .acc-type-btn { background: var(--surface3); }
+  .acc-form-input { background: var(--surface2); }
+  .pay-modal-info { background: var(--surface3); }
+}
+@media (max-width: 380px) {
+  .account-metrics { grid-template-columns: 1fr 1fr; }
+  .acc-form-row { grid-template-columns: 1fr; }
+  .debt-summary-total { font-size: 24px; }
+  .debt-breakdown-value { font-size: 13px; }
+}
 </style>
 
 </head>
@@ -15350,6 +15625,849 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       await checkBackupReminder().catch(e => console.warn('[init] reminder:', e));
     } catch (e) { console.warn('[init] Arka plan görevleri:', e); }
   }, 1500);
+})();
+/* ═══════════════════════════════════════════════════════════════
+   🏦 EBHA HESAP MOTORU v6.2 — Self-Contained Auto-Init
+   Kurulum gerektirmez. Kendi HTML'ini, nav butonunu oluşturur.
+   Gider/gelir formlarına otomatik hesap seçici enjekte eder.
+   ═══════════════════════════════════════════════════════════════ */
+(function() {
+  'use strict';
+  if (window.__ebhaAccountsLoaded) return;
+  window.__ebhaAccountsLoaded = true;
+
+  /* ═══ 1. ACCOUNT MANAGER ═══ */
+  const KEY = 'ebha_accounts_v1';
+  const TYPES = {
+    checking:             { label: 'Vadesiz Hesap',  icon: 'fa-wallet',           color: '#0F2A5C' },
+    overdraft:            { label: 'KMH Hesap',      icon: 'fa-building-columns', color: '#0369A1' },
+    credit_card:          { label: 'Kredi Kartı',    icon: 'fa-credit-card',      color: '#B91C1C' },
+    cash:                 { label: 'Nakit',          icon: 'fa-money-bill-wave',  color: '#047857' },
+    personal_debt:        { label: 'Şahıs Borcu',    icon: 'fa-user-minus',       color: '#92400E' },
+    personal_receivable:  { label: 'Şahıs Alacağı',  icon: 'fa-user-plus',        color: '#047857' },
+  };
+
+  function read() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return { version: 1, accounts: [] };
+      const p = JSON.parse(raw);
+      if (!p.accounts) p.accounts = [];
+      return p;
+    } catch { return { version: 1, accounts: [] }; }
+  }
+  function write(data) {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    window.dispatchEvent(new CustomEvent('accounts:changed'));
+  }
+  function getAccounts() { return read().accounts; }
+  function getAccount(id) { return getAccounts().find(a => a.id === id); }
+
+  function upsert(payload) {
+    const data = read();
+    if (payload.id) {
+      const idx = data.accounts.findIndex(a => a.id === payload.id);
+      if (idx < 0) return { ok: false, msg: 'Hesap bulunamadı' };
+      data.accounts[idx] = Object.assign({}, data.accounts[idx], payload);
+    } else {
+      payload.id = 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      payload.createdAt = Date.now();
+      data.accounts.push(payload);
+    }
+    write(data);
+    return { ok: true, account: payload };
+  }
+  function remove(id) {
+    const data = read();
+    data.accounts = data.accounts.filter(a => a.id !== id);
+    write(data);
+    return { ok: true };
+  }
+  function getBalance(a) {
+    switch (a.type) {
+      case 'credit_card':         return -(a.debt || 0);
+      case 'personal_debt':       return -(a.amount || 0);
+      case 'personal_receivable': return  (a.amount || 0);
+      default:                    return  (a.balance || 0);
+    }
+  }
+  function getAvailableLimit(a) {
+    if (a.type === 'credit_card') return (a.limit || 0) - (a.debt || 0);
+    if (a.type === 'checking' || a.type === 'overdraft')
+      return (a.balance || 0) + (a.overdraftLimit || 0);
+    return getBalance(a);
+  }
+  function getUsageRatio(a) {
+    if (a.type === 'credit_card' && a.limit > 0) return (a.debt || 0) / a.limit;
+    if ((a.type === 'checking' || a.type === 'overdraft') && a.overdraftLimit > 0) {
+      const used = Math.max(0, -(a.balance || 0));
+      return used / a.overdraftLimit;
+    }
+    return 0;
+  }
+  function getTotals() {
+    const accounts = getAccounts();
+    let bankDebt = 0, personalDebt = 0, personalReceivable = 0;
+    let totalLimit = 0, totalDebt = 0, availableLimit = 0, cashTotal = 0;
+    for (const a of accounts) {
+      if (a.type === 'credit_card') {
+        totalLimit     += a.limit || 0;
+        totalDebt      += a.debt  || 0;
+        availableLimit += (a.limit || 0) - (a.debt || 0);
+        bankDebt       += a.debt  || 0;
+      } else if (a.type === 'personal_debt') {
+        personalDebt += a.amount || 0;
+      } else if (a.type === 'personal_receivable') {
+        personalReceivable += a.amount || 0;
+      } else if (a.type === 'checking' || a.type === 'overdraft') {
+        if ((a.balance || 0) < 0) bankDebt += Math.abs(a.balance);
+        else cashTotal += a.balance || 0;
+      } else if (a.type === 'cash') {
+        cashTotal += a.balance || 0;
+      }
+    }
+    const totalDebtAll = bankDebt + personalDebt;
+    const net = personalReceivable + cashTotal - totalDebtAll;
+    return { bankDebt, personalDebt, personalReceivable, cashTotal,
+             totalDebt: totalDebtAll, totalLimit, availableLimit, net };
+  }
+  function applyExpense(accountId, amount) {
+    const data = read();
+    const a = data.accounts.find(x => x.id === accountId);
+    if (!a) return { ok: false, msg: 'Hesap bulunamadı' };
+    amount = Number(amount) || 0;
+    if (amount <= 0) return { ok: false, msg: 'Geçersiz tutar' };
+    if (a.type === 'credit_card') {
+      if ((a.limit - a.debt) < amount) return { ok: false, msg: 'Kullanılabilir limit yetersiz' };
+      a.debt = (a.debt || 0) + amount;
+    } else if (a.type === 'checking' || a.type === 'overdraft') {
+      const newBal = (a.balance || 0) - amount;
+      const minBal = -(a.overdraftLimit || 0);
+      if (newBal < minBal) return { ok: false, msg: 'KMH limiti yetersiz' };
+      a.balance = newBal;
+    } else if (a.type === 'cash') {
+      if ((a.balance || 0) < amount) return { ok: false, msg: 'Nakit yetersiz' };
+      a.balance -= amount;
+    } else return { ok: false, msg: 'Bu hesap türü gider için kullanılamaz' };
+    write(data);
+    return { ok: true };
+  }
+  function applyIncome(accountId, amount) {
+    const data = read();
+    const a = data.accounts.find(x => x.id === accountId);
+    if (!a) return { ok: false, msg: 'Hesap bulunamadı' };
+    amount = Number(amount) || 0;
+    if (amount <= 0) return { ok: false, msg: 'Geçersiz tutar' };
+    if (a.type === 'checking' || a.type === 'overdraft' || a.type === 'cash') {
+      a.balance = (a.balance || 0) + amount;
+    } else if (a.type === 'credit_card') {
+      a.debt = Math.max(0, (a.debt || 0) - amount);
+    } else return { ok: false, msg: 'Bu hesap türü gelir için kullanılamaz' };
+    write(data);
+    return { ok: true };
+  }
+  function revertExpense(accountId, amount) { return applyIncome(accountId, amount); }
+  function revertIncome(accountId, amount) { return applyExpense(accountId, amount); }
+  function payCardDebt({ sourceId, targetId, amount }) {
+    const data = read();
+    const src = data.accounts.find(a => a.id === sourceId);
+    const tgt = data.accounts.find(a => a.id === targetId);
+    if (!src || !tgt) return { ok: false, msg: 'Hesap bulunamadı' };
+    if (tgt.type !== 'credit_card') return { ok: false, msg: 'Hedef kredi kartı olmalı' };
+    amount = Number(amount) || 0;
+    if (amount <= 0) return { ok: false, msg: 'Geçersiz tutar' };
+    if (amount > (tgt.debt || 0)) return { ok: false, msg: 'Ödeme borçtan büyük olamaz' };
+    if (src.type === 'checking' || src.type === 'overdraft') {
+      const newBal = (src.balance || 0) - amount;
+      const minBal = -(src.overdraftLimit || 0);
+      if (newBal < minBal) return { ok: false, msg: 'Kaynak hesapta yeterli bakiye/KMH yok' };
+      src.balance = newBal;
+    } else if (src.type === 'cash') {
+      if ((src.balance || 0) < amount) return { ok: false, msg: 'Nakit yetersiz' };
+      src.balance -= amount;
+    } else return { ok: false, msg: 'Kaynak hesap türü uygun değil' };
+    tgt.debt = (tgt.debt || 0) - amount;
+    write(data);
+    return { ok: true };
+  }
+
+  const AccountManager = {
+    TYPES, getAccounts, getAccount, upsert, remove,
+    getBalance, getAvailableLimit, getUsageRatio, getTotals,
+    applyExpense, applyIncome, revertExpense, revertIncome, payCardDebt,
+  };
+  window.AccountManager = AccountManager;
+
+  /* ═══ 2. YARDIMCILAR ═══ */
+  function fmtTRY(n) {
+    return new Intl.NumberFormat('tr-TR', {
+      minimumFractionDigits: 2, maximumFractionDigits: 2
+    }).format(Number(n) || 0) + ' ₺';
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+      ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function toast(msg) {
+    if (typeof window.toast === 'function') return window.toast(msg);
+    if (typeof window.showToast === 'function') return window.showToast(msg);
+    // Fallback: simple
+    const t = document.createElement('div');
+    t.textContent = msg;
+    t.style.cssText = 'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#0B1527;color:#fff;padding:10px 20px;border-radius:40px;font-size:13px;z-index:9999;box-shadow:0 12px 32px rgba(0,0,0,.2);';
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 2400);
+  }
+
+  /* ═══ 3. UI RENDER ═══ */
+  let _accFilter = 'all';
+
+  function renderDebtSummary() {
+    const el = document.getElementById('debt-summary-hero');
+    if (!el) return;
+    const t = AccountManager.getTotals();
+    const sign = t.net >= 0 ? 'pos' : 'neg';
+    const label = t.net >= 0 ? 'NET VARLIK' : 'NET BORÇ';
+    el.innerHTML =
+      '<div class="debt-summary-title">' + label + '</div>' +
+      '<div class="debt-summary-total ' + sign + '">' + fmtTRY(Math.abs(t.net)) + '</div>' +
+      '<div class="debt-breakdown">' +
+        '<div class="debt-breakdown-item"><div class="debt-breakdown-label">Banka</div>' +
+          '<div class="debt-breakdown-value bank">' + fmtTRY(t.bankDebt) + '</div></div>' +
+        '<div class="debt-breakdown-item"><div class="debt-breakdown-label">Şahıs</div>' +
+          '<div class="debt-breakdown-value person">' + fmtTRY(t.personalDebt) + '</div></div>' +
+      '</div>' +
+      '<div class="debt-summary-net">' +
+        '<span>Toplam Borç: <strong class="neg">' + fmtTRY(t.totalDebt) + '</strong></span>' +
+        '<span>Alacak: <strong class="pos">' + fmtTRY(t.personalReceivable) + '</strong></span>' +
+      '</div>';
+  }
+
+  function renderChips() {
+    const el = document.getElementById('account-chips');
+    if (!el) return;
+    const chips = [
+      { id: 'all', label: 'Tümü' },
+      { id: 'bank', label: 'Vadesiz / KMH' },
+      { id: 'card', label: 'Kredi Kartları' },
+      { id: 'personal', label: 'Şahıs' },
+      { id: 'cash', label: 'Nakit' },
+    ];
+    el.innerHTML = chips.map(c =>
+      '<button class="chip ' + (_accFilter === c.id ? 'active' : '') + '" data-filter="' + c.id + '">' + c.label + '</button>'
+    ).join('');
+    el.querySelectorAll('.chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        _accFilter = btn.dataset.filter;
+        renderChips(); renderList();
+      });
+    });
+  }
+
+  function passesFilter(a) {
+    if (_accFilter === 'all') return true;
+    if (_accFilter === 'bank') return a.type === 'checking' || a.type === 'overdraft';
+    if (_accFilter === 'card') return a.type === 'credit_card';
+    if (_accFilter === 'personal') return a.type === 'personal_debt' || a.type === 'personal_receivable';
+    if (_accFilter === 'cash') return a.type === 'cash';
+    return true;
+  }
+
+  function renderCard(a) {
+    const T = AccountManager.TYPES[a.type] || AccountManager.TYPES.checking;
+    const balance = AccountManager.getBalance(a);
+    const available = AccountManager.getAvailableLimit(a);
+    const usage = AccountManager.getUsageRatio(a);
+    const usagePct = Math.round(usage * 100);
+    const usageClass = usagePct >= 80 ? 'high' : usagePct >= 50 ? 'medium' : 'low';
+
+    let metrics = '';
+    if (a.type === 'credit_card') {
+      metrics =
+        '<div class="account-metric"><div class="account-metric-label">Borç</div>' +
+          '<div class="account-metric-value red">' + fmtTRY(a.debt || 0) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">Limit</div>' +
+          '<div class="account-metric-value">' + fmtTRY(a.limit || 0) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">Kullanılabilir</div>' +
+          '<div class="account-metric-value green">' + fmtTRY(available) + '</div></div>';
+    } else if (a.type === 'checking' || a.type === 'overdraft') {
+      metrics =
+        '<div class="account-metric"><div class="account-metric-label">Bakiye</div>' +
+          '<div class="account-metric-value ' + (balance < 0 ? 'red' : 'blue') + '">' + fmtTRY(balance) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">KMH</div>' +
+          '<div class="account-metric-value">' + fmtTRY(a.overdraftLimit || 0) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">Kullanılabilir</div>' +
+          '<div class="account-metric-value ' + (available < 0 ? 'red' : 'green') + '">' + fmtTRY(available) + '</div></div>';
+    } else if (a.type === 'cash') {
+      metrics = '<div class="account-metric" style="grid-column:span 3;">' +
+        '<div class="account-metric-label">Bakiye</div>' +
+        '<div class="account-metric-value blue">' + fmtTRY(a.balance || 0) + '</div></div>';
+    } else {
+      const isDebt = a.type === 'personal_debt';
+      metrics = '<div class="account-metric" style="grid-column:span 2;">' +
+        '<div class="account-metric-label">' + (isDebt ? 'Borç' : 'Alacak') + '</div>' +
+        '<div class="account-metric-value ' + (isDebt ? 'amber' : 'green') + '">' + fmtTRY(a.amount || 0) + '</div></div>' +
+        '<div class="account-metric"><div class="account-metric-label">Vade</div>' +
+          '<div class="account-metric-value" style="font-size:11px;">' + (a.dueDate || '—') + '</div></div>';
+    }
+
+    let usageHTML = '';
+    if (a.type === 'credit_card' || ((a.type === 'checking' || a.type === 'overdraft') && a.overdraftLimit > 0)) {
+      usageHTML = '<div class="account-usage">' +
+        '<div class="account-usage-head"><span>Kullanım</span><span>%' + usagePct + '</span></div>' +
+        '<div class="account-usage-track">' +
+          '<div class="account-usage-bar ' + usageClass + '" style="width:' + Math.min(usagePct, 100) + '%;"></div>' +
+        '</div></div>';
+    }
+
+    let warnHTML = '';
+    if (a.type === 'credit_card' && usagePct >= 80) {
+      warnHTML = '<div class="account-warn"><i class="fa-solid fa-triangle-exclamation"></i> Limit kullanımı yüksek (%' + usagePct + ')</div>';
+    }
+    if ((a.type === 'checking' || a.type === 'overdraft') && balance < 0) {
+      warnHTML = '<div class="account-warn amber"><i class="fa-solid fa-circle-info"></i> Eksi bakiye: ' + fmtTRY(Math.abs(balance)) + '</div>';
+    }
+
+    let payHTML = '';
+    if (a.type === 'credit_card' && (a.debt || 0) > 0) {
+      payHTML = '<button class="account-pay-btn" data-pay="' + a.id + '"><i class="fa-solid fa-money-bill-transfer"></i> Borç Öde</button>';
+    }
+
+    const sub = a.type === 'credit_card'
+      ? (a.bank || '') + ' ' + (a.last4 ? '•••• ' + a.last4 : '') + ' · Kesim: ' + (a.statementDay || '—') + ' · Son Ödeme: ' + (a.dueDay || '—')
+      : (a.bank || '') + ' ' + (a.iban ? '· ' + a.iban.slice(-4) : '');
+
+    return '<div class="account-card t-' + a.type + '">' +
+      '<div class="account-head">' +
+        '<div class="account-icon" style="background:' + T.color + ';"><i class="fa-solid ' + (a.icon || T.icon) + '"></i></div>' +
+        '<div class="account-info">' +
+          '<div class="account-name">' + esc(a.name || 'İsimsiz') + '</div>' +
+          '<div class="account-sub">' + esc(sub.trim()) + '</div>' +
+        '</div>' +
+        '<div class="account-actions">' +
+          '<button class="account-action-btn edit" data-edit="' + a.id + '"><i class="fa-solid fa-pen"></i></button>' +
+          '<button class="account-action-btn del" data-del="' + a.id + '"><i class="fa-solid fa-trash"></i></button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="account-metrics">' + metrics + '</div>' +
+      usageHTML + warnHTML + payHTML +
+    '</div>';
+  }
+
+  function renderList() {
+    const el = document.getElementById('accounts-list');
+    if (!el) return;
+    const accounts = AccountManager.getAccounts().filter(passesFilter);
+    if (!accounts.length) {
+      el.innerHTML = '<div class="empty-state"><i class="fa-solid fa-wallet"></i>' +
+        '<p>Henüz hesap/kart eklenmedi.<br>Yukarıdaki butonla başla.</p></div>';
+      return;
+    }
+    el.innerHTML = accounts.map(renderCard).join('');
+    el.querySelectorAll('[data-edit]').forEach(b =>
+      b.addEventListener('click', e => { e.stopPropagation(); openForm(b.dataset.edit); }));
+    el.querySelectorAll('[data-del]').forEach(b =>
+      b.addEventListener('click', e => { e.stopPropagation(); confirmDelete(b.dataset.del); }));
+    el.querySelectorAll('[data-pay]').forEach(b =>
+      b.addEventListener('click', e => { e.stopPropagation(); openPayModal(b.dataset.pay); }));
+  }
+
+  function renderPage() {
+    renderDebtSummary(); renderChips(); renderList();
+  }
+  window.renderAccountsPage = renderPage;
+
+  /* ═══ 4. HESAP EKLE/DÜZENLE MODAL ═══ */
+  function openForm(accountId) {
+    if (typeof Swal === 'undefined') { toast('SweetAlert yüklenmedi'); return; }
+    const existing = accountId ? AccountManager.getAccount(accountId) : null;
+    const isEdit = !!existing;
+    let selectedType = existing ? existing.type : 'checking';
+
+    function buildHTML(type, d) {
+      d = d || {};
+      let fields = '';
+      if (type === 'credit_card') {
+        fields =
+          '<div class="acc-form-row">' +
+            '<div class="acc-form-field"><label class="acc-form-label">Banka</label>' +
+              '<input class="acc-form-input" id="f-bank" value="' + esc(d.bank || '') + '" placeholder="Garanti, Ziraat…"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">Son 4 Hane</label>' +
+              '<input class="acc-form-input" id="f-last4" value="' + esc(d.last4 || '') + '" placeholder="1234" maxlength="4"></div>' +
+          '</div>' +
+          '<div class="acc-form-row">' +
+            '<div class="acc-form-field"><label class="acc-form-label">Toplam Limit (₺)</label>' +
+              '<input class="acc-form-input" id="f-limit" type="number" step="0.01" value="' + (d.limit || '') + '" placeholder="50000"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">Mevcut Borç (₺)</label>' +
+              '<input class="acc-form-input" id="f-debt" type="number" step="0.01" value="' + (d.debt || '') + '" placeholder="12000"></div>' +
+          '</div>' +
+          '<div class="acc-form-row">' +
+            '<div class="acc-form-field"><label class="acc-form-label">Hesap Kesim Günü</label>' +
+              '<input class="acc-form-input" id="f-statementDay" type="number" min="1" max="28" value="' + (d.statementDay || '') + '" placeholder="15"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">Son Ödeme Günü</label>' +
+              '<input class="acc-form-input" id="f-dueDay" type="number" min="1" max="28" value="' + (d.dueDay || '') + '" placeholder="25"></div>' +
+          '</div>';
+      } else if (type === 'checking' || type === 'overdraft') {
+        fields =
+          '<div class="acc-form-row">' +
+            '<div class="acc-form-field"><label class="acc-form-label">Banka</label>' +
+              '<input class="acc-form-input" id="f-bank" value="' + esc(d.bank || '') + '" placeholder="Ziraat, İş Bankası…"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">IBAN (opsiyonel)</label>' +
+              '<input class="acc-form-input" id="f-iban" value="' + esc(d.iban || '') + '" placeholder="TR.."></div>' +
+          '</div>' +
+          '<div class="acc-form-row">' +
+            '<div class="acc-form-field"><label class="acc-form-label">Mevcut Bakiye (₺)</label>' +
+              '<input class="acc-form-input" id="f-balance" type="number" step="0.01" value="' + (d.balance || '') + '" placeholder="15000"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">KMH / Eksi Avans (₺)</label>' +
+              '<input class="acc-form-input" id="f-overdraftLimit" type="number" step="0.01" value="' + (d.overdraftLimit || '') + '" placeholder="0"></div>' +
+          '</div>' +
+          '<div class="acc-form-hint"><i class="fa-solid fa-info-circle"></i> KMH limiti varsa bakiye eksiye düşebilir.</div>';
+      } else if (type === 'cash') {
+        fields = '<div class="acc-form-field"><label class="acc-form-label">Mevcut Nakit (₺)</label>' +
+          '<input class="acc-form-input" id="f-balance" type="number" step="0.01" value="' + (d.balance || '') + '" placeholder="500"></div>';
+      } else {
+        fields =
+          '<div class="acc-form-row">' +
+            '<div class="acc-form-field"><label class="acc-form-label">Tutar (₺)</label>' +
+              '<input class="acc-form-input" id="f-amount" type="number" step="0.01" value="' + (d.amount || '') + '" placeholder="3000"></div>' +
+            '<div class="acc-form-field"><label class="acc-form-label">Vade Tarihi (opsiyonel)</label>' +
+              '<input class="acc-form-input" id="f-dueDate" type="date" value="' + (d.dueDate || '') + '"></div>' +
+          '</div>' +
+          '<div class="acc-form-field"><label class="acc-form-label">Açıklama</label>' +
+            '<input class="acc-form-input" id="f-note" value="' + esc(d.note || '') + '" placeholder="Araba tamiri…"></div>';
+      }
+
+      const typeBtns = Object.keys(AccountManager.TYPES).map(function(k) {
+        const v = AccountManager.TYPES[k];
+        return '<button type="button" class="acc-type-btn ' + (k === type ? 'active' : '') + '" data-type="' + k + '">' +
+          '<i class="fa-solid ' + v.icon + '"></i> ' + v.label + '</button>';
+      }).join('');
+
+      const nameLabel = (type === 'personal_debt' || type === 'personal_receivable')
+        ? 'Kişi Adı' : 'Hesap / Kart Adı';
+
+      return '<div class="acc-form">' +
+        '<div class="acc-form-field"><label class="acc-form-label">Hesap Türü</label>' +
+          '<div class="acc-type-grid">' + typeBtns + '</div></div>' +
+        '<div class="acc-form-field"><label class="acc-form-label">' + nameLabel + '</label>' +
+          '<input class="acc-form-input" id="f-name" value="' + esc(d.name || '') + '" placeholder="Maaş Hesabı, A Kredi Kartı…"></div>' +
+        '<div id="type-fields">' + fields + '</div>' +
+      '</div>';
+    }
+
+    function collect(popup) {
+      function v(id) { const e = popup.querySelector('#' + id); return e ? e.value.trim() : ''; }
+      function n(id) { const x = parseFloat(v(id)); return isNaN(x) ? 0 : x; }
+      const base = { type: selectedType, name: v('f-name') };
+      if (selectedType === 'credit_card') {
+        Object.assign(base, {
+          bank: v('f-bank'), last4: v('f-last4'),
+          limit: n('f-limit'), debt: n('f-debt'),
+          statementDay: parseInt(v('f-statementDay')) || null,
+          dueDay: parseInt(v('f-dueDay')) || null,
+        });
+      } else if (selectedType === 'checking' || selectedType === 'overdraft') {
+        Object.assign(base, {
+          bank: v('f-bank'), iban: v('f-iban'),
+          balance: n('f-balance'), overdraftLimit: n('f-overdraftLimit'),
+        });
+      } else if (selectedType === 'cash') {
+        base.balance = n('f-balance');
+      } else {
+        Object.assign(base, {
+          amount: n('f-amount'),
+          dueDate: v('f-dueDate') || null,
+          note: v('f-note'),
+        });
+      }
+      return base;
+    }
+
+    function bindTypes(popup) {
+      popup.querySelectorAll('.acc-type-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          selectedType = btn.dataset.type;
+          const d = collect(popup);
+          popup.querySelector('.swal2-html-container').innerHTML = buildHTML(selectedType, d);
+          bindTypes(popup);
+        });
+      });
+    }
+
+    Swal.fire({
+      title: isEdit ? 'Hesabı Düzenle' : 'Yeni Hesap / Kart',
+      html: buildHTML(selectedType, existing),
+      showCancelButton: true,
+      confirmButtonText: isEdit ? 'Kaydet' : 'Ekle',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C',
+      cancelButtonColor: '#7B8A9E',
+      focusConfirm: false,
+      width: 'min(520px, calc(100vw - 20px))',
+      didOpen: bindTypes,
+      preConfirm: function() {
+        const data = collect(Swal.getPopup());
+        if (!data.name) { Swal.showValidationMessage('İsim zorunlu'); return false; }
+        if (data.type === 'credit_card') {
+          if (!data.limit || data.limit <= 0) { Swal.showValidationMessage('Limit girin'); return false; }
+          if (data.debt > data.limit) { Swal.showValidationMessage('Borç limitten büyük olamaz'); return false; }
+        }
+        if ((data.type === 'checking' || data.type === 'overdraft') && data.overdraftLimit < 0) {
+          Swal.showValidationMessage('KMH limiti negatif olamaz'); return false;
+        }
+        if ((data.type === 'personal_debt' || data.type === 'personal_receivable') && !data.amount) {
+          Swal.showValidationMessage('Tutar girin'); return false;
+        }
+        if (isEdit) data.id = existing.id;
+        return data;
+      }
+    }).then(function(res) {
+      if (!res.isConfirmed) return;
+      const r = AccountManager.upsert(res.value);
+      if (!r.ok) { toast(r.msg); return; }
+      renderPage();
+      toast(isEdit ? 'Hesap güncellendi' : 'Hesap eklendi');
+    });
+  }
+
+  /* ═══ 5. SİLME ═══ */
+  function confirmDelete(id) {
+    const a = AccountManager.getAccount(id);
+    if (!a) return;
+    Swal.fire({
+      icon: 'warning',
+      title: 'Silinsin mi?',
+      html: '<strong>' + esc(a.name) + '</strong> kalıcı olarak silinecek.',
+      showCancelButton: true,
+      confirmButtonText: 'Sil',
+      cancelButtonText: 'Vazgeç',
+      confirmButtonColor: '#B91C1C',
+    }).then(function(r) {
+      if (!r.isConfirmed) return;
+      AccountManager.remove(id);
+      renderPage();
+      toast('Hesap silindi');
+    });
+  }
+
+  /* ═══ 6. KART BORCU ÖDEME ═══ */
+  function openPayModal(targetCardId) {
+    const target = AccountManager.getAccount(targetCardId);
+    if (!target) return;
+    const sources = AccountManager.getAccounts().filter(function(a) {
+      return a.id !== targetCardId && (a.type === 'checking' || a.type === 'overdraft' || a.type === 'cash');
+    });
+    if (!sources.length) {
+      Swal.fire({ icon: 'info', title: 'Kaynak Hesap Yok',
+        text: 'Ödeme için önce bir vadesiz/KMH/nakit hesabı eklemelisin.', confirmButtonText: 'Tamam' });
+      return;
+    }
+    const opts = sources.map(function(s) {
+      return '<option value="' + s.id + '">' + esc(s.name) + ' (' + fmtTRY(AccountManager.getAvailableLimit(s)) + ' kullanılabilir)</option>';
+    }).join('');
+
+    Swal.fire({
+      title: 'Borç Öde',
+      html:
+        '<div class="pay-modal-info">' +
+          '<div><div class="pay-modal-info-label">Hedef Kart</div>' +
+            '<div class="pay-modal-info-value">' + esc(target.name) + '</div></div>' +
+          '<div style="text-align:right;"><div class="pay-modal-info-label">Borç</div>' +
+            '<div class="pay-modal-info-value red">' + fmtTRY(target.debt || 0) + '</div></div>' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:12px;text-align:left;">' +
+          '<div><label class="acc-form-label">Kaynak Hesap</label>' +
+            '<select id="pay-source" class="acc-form-input">' + opts + '</select></div>' +
+          '<div><label class="acc-form-label">Ödeme Tutarı (₺)</label>' +
+            '<input id="pay-amount" class="acc-form-input" type="number" step="0.01" value="' + (target.debt || '') + '"></div>' +
+        '</div>',
+      showCancelButton: true,
+      confirmButtonText: 'Ödemeyi Yap',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C',
+      focusConfirm: false,
+      preConfirm: function() {
+        const srcId = document.getElementById('pay-source').value;
+        const amt = parseFloat(document.getElementById('pay-amount').value);
+        if (!srcId) { Swal.showValidationMessage('Kaynak seçin'); return false; }
+        if (!amt || amt <= 0) { Swal.showValidationMessage('Geçerli tutar girin'); return false; }
+        return { sourceId: srcId, targetId: targetCardId, amount: amt };
+      }
+    }).then(function(r) {
+      if (!r.isConfirmed) return;
+      const res = AccountManager.payCardDebt(r.value);
+      if (!res.ok) { Swal.fire({ icon: 'error', title: 'Hata', text: res.msg }); return; }
+      renderPage();
+      toast(fmtTRY(r.value.amount) + ' ödendi');
+    });
+  }
+
+  /* ═══ 7. OTOMATİK HTML + NAV OLUŞTUR ═══ */
+  function ensurePage() {
+    if (document.getElementById('page-accounts')) return;
+    const main = document.getElementById('main-content');
+    if (!main) return;
+    const div = document.createElement('div');
+    div.id = 'page-accounts';
+    div.className = 'page-in';
+    div.style.display = 'none';
+    div.innerHTML =
+      '<div id="debt-summary-hero" class="debt-summary-hero"></div>' +
+      '<div class="account-chips" id="account-chips"></div>' +
+      '<div id="accounts-list"></div>' +
+      '<button class="btn btn-primary btn-full mt-8" id="btn-add-account">' +
+        '<i class="fa-solid fa-plus"></i> Yeni Hesap / Kart Ekle' +
+      '</button>';
+    main.appendChild(div);
+  }
+
+  function ensureNavButton() {
+    const nav = document.querySelector('.nav-inner');
+    if (!nav) return;
+    if (nav.querySelector('[data-page="accounts"]')) return;
+    const btn = document.createElement('button');
+    btn.className = 'nav-btn';
+    btn.dataset.page = 'accounts';
+    btn.innerHTML = '<i class="fa-solid fa-building-columns"></i><span>Hesaplar</span>';
+    nav.appendChild(btn);
+  }
+
+  function showPage() {
+    document.querySelectorAll('[id^="page-"]').forEach(function(el) {
+      if (el.id !== 'page-accounts') el.style.display = 'none';
+    });
+    const pg = document.getElementById('page-accounts');
+    if (pg) { pg.style.display = 'block'; pg.classList.add('page-in'); }
+    document.querySelectorAll('.nav-btn').forEach(function(b) {
+      b.classList.toggle('active', b.dataset.page === 'accounts');
+    });
+    const t = document.getElementById('page-title');
+    if (t) t.textContent = 'Hesaplar & Kartlar';
+    renderPage();
+    window.scrollTo(0, 0);
+  }
+
+  /* ═══ 8. NAV CLICK YAKALAMA ═══ */
+  function hookNav() {
+    document.addEventListener('click', function(e) {
+      const btn = e.target.closest('.nav-btn[data-page="accounts"]');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      showPage();
+    }, true); // capture phase
+  }
+
+  /* ═══ 9. GİDER / GELİR FORMUNA OTOMATİK HESAP SEÇİCİ ═══ */
+  let _origSwalFire = null;
+  function hookSwal() {
+    if (typeof Swal === 'undefined' || typeof Swal.fire !== 'function') {
+      setTimeout(hookSwal, 300);
+      return;
+    }
+    if (_origSwalFire) return;
+    _origSwalFire = Swal.fire.bind(Swal);
+    Swal.fire = function(opts) {
+      try {
+        const wrapped = wrap(opts);
+        const promise = _origSwalFire(wrapped.options);
+        if (wrapped.didWrap) {
+          return promise.then(function(result) {
+            const p = window.__ebha_pending;
+            window.__ebha_pending = null;
+            if (result && result.isConfirmed && p && p.accId && p.amount > 0) {
+              const r = p.type === 'gider'
+                ? AccountManager.applyExpense(p.accId, p.amount)
+                : AccountManager.applyIncome(p.accId, p.amount);
+              if (!r.ok) {
+                _origSwalFire({ icon: 'warning', title: 'Hesap güncellenemedi', text: r.msg });
+              } else {
+                renderPage();
+              }
+            }
+            return result;
+          });
+        }
+        return promise;
+      } catch (err) {
+        console.warn('[EBHA] Swal wrap error', err);
+        return _origSwalFire(opts);
+      }
+    };
+  }
+
+  function wrap(opts) {
+    if (!opts || typeof opts !== 'object') return { options: opts, didWrap: false };
+    const title = String(opts.title || '').toLowerCase();
+    const html = String(opts.html || '');
+    const isGider = /\bgider\b|harcama|expense/i.test(title);
+    const isGelir = /\bgelir\b|kazanç|income/i.test(title);
+    if (!isGider && !isGelir) return { options: opts, didWrap: false };
+    if (!/<input|<select|<textarea/i.test(html)) return { options: opts, didWrap: false };
+    if (html.indexOf('id="tx-account"') !== -1) return { options: opts, didWrap: false };
+
+    const type = isGider ? 'gider' : 'gelir';
+    const selector = '<div class="form-group" style="text-align:left;margin-bottom:10px;">' +
+      '<label class="form-label">Hesap / Kart <span style="font-weight:400;color:#7B8A9E;">(opsiyonel)</span></label>' +
+      '<select id="tx-account" class="form-select">' +
+        '<option value="">— Seçiniz —</option>' +
+      '</select>' +
+    '</div>';
+
+    const origPre = opts.preConfirm;
+    const origDidOpen = opts.didOpen;
+
+    return {
+      didWrap: true,
+      options: Object.assign({}, opts, {
+        html: selector + html,
+        didOpen: function(popup) {
+          const sel = popup.querySelector('#tx-account');
+          if (sel) {
+            AccountManager.getAccounts()
+              .filter(function(a) { return ['checking','overdraft','credit_card','cash'].indexOf(a.type) !== -1; })
+              .forEach(function(a) {
+                const o = document.createElement('option');
+                o.value = a.id;
+                o.textContent = a.name + ' — ' + AccountManager.TYPES[a.type].label + ' (' + fmtTRY(AccountManager.getAvailableLimit(a)) + ')';
+                sel.appendChild(o);
+              });
+          }
+          if (typeof origDidOpen === 'function') origDidOpen.call(this, popup);
+        },
+        preConfirm: function() {
+          const popup = Swal.getPopup();
+          const accId = popup ? (popup.querySelector('#tx-account') || {}).value || null : null;
+          const amount = readAmount(popup);
+          window.__ebha_pending = { accId: accId, amount: amount, type: type };
+          if (typeof origPre === 'function') return origPre.apply(this, arguments);
+          if (opts.input) {
+            const inp = popup ? popup.querySelector('.swal2-input') : null;
+            return inp ? inp.value : undefined;
+          }
+          return undefined;
+        },
+      }),
+    };
+  }
+
+  function readAmount(popup) {
+    if (!popup) return 0;
+    const tryIds = ['tx-amount', 'amount', 'tutar', 'miktar'];
+    for (let i = 0; i < tryIds.length; i++) {
+      const el = popup.querySelector('#' + tryIds[i]);
+      if (el) {
+        const v = parseFloat(String(el.value).replace(',', '.'));
+        if (!isNaN(v) && v > 0) return v;
+      }
+    }
+    const inputs = popup.querySelectorAll('input[type="number"], .swal2-input');
+    for (let i = 0; i < inputs.length; i++) {
+      const inp = inputs[i];
+      // skip inputs in closed fuel panel
+      if (inp.closest('.fuel-panel') && !inp.closest('.fuel-panel').classList.contains('open')) continue;
+      const v = parseFloat(String(inp.value).replace(',', '.'));
+      if (!isNaN(v) && v > 0) return v;
+    }
+    return 0;
+  }
+
+  /* ═══ 10. SİLİNEN İŞLEMİ GERİ ALMA (storage hook) ═══ */
+  let _origSetItem = null;
+  function hookStorage() {
+    if (_origSetItem) return;
+    _origSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key !== 'ebha_accounts_v1') {
+        try {
+          const oldRaw = this.getItem(key);
+          if (oldRaw && value && oldRaw !== value) {
+            const oldV = JSON.parse(oldRaw);
+            const newV = JSON.parse(value);
+            scanDeleted(oldV, newV);
+          }
+        } catch (e) { /* ignore */ }
+      }
+      return _origSetItem.call(this, key, value);
+    };
+  }
+
+  function scanDeleted(oldV, newV) {
+    function findArrs(o, path) {
+      const out = [];
+      if (Array.isArray(o)) {
+        if (o.length && o.every(function(x) { return x && typeof x === 'object'; })) {
+          out.push({ arr: o, path: path });
+        }
+        o.forEach(function(it, i) {
+          if (it && typeof it === 'object' && !Array.isArray(it)) {
+            out.push.apply(out, findArrs(it, path + '[' + i + ']'));
+          }
+        });
+      } else if (o && typeof o === 'object') {
+        Object.keys(o).forEach(function(k) {
+          out.push.apply(out, findArrs(o[k], path + '.' + k));
+        });
+      }
+      return out;
+    }
+    const oldArrs = findArrs(oldV, '');
+    const newArrs = findArrs(newV, '');
+    oldArrs.forEach(function(oa) {
+      const na = newArrs.find(function(x) { return x.path === oa.path; });
+      if (!na) return;
+      const newIds = {};
+      na.arr.forEach(function(x) { if (x.id) newIds[x.id] = true; });
+      oa.arr.forEach(function(item) {
+        if (item && item.id && !newIds[item.id] && item.accountId) {
+          const amt = Number(item.tutar || item.amount || item.miktar || 0);
+          if (amt <= 0) return;
+          if (item.tip === 'gider' || item.type === 'expense' || item.tur === 'gider') {
+            AccountManager.revertExpense(item.accountId, amt);
+          } else if (item.tip === 'gelir' || item.type === 'income' || item.tur === 'gelir') {
+            AccountManager.revertIncome(item.accountId, amt);
+          }
+        }
+      });
+    });
+  }
+
+  /* ═══ 11. YARDIMCI (opsiyonel): mevcut işlem kaydına accountId ekle ═══ */
+  window.ebhaAttachAccount = function(tx) {
+    const p = window.__ebha_pending;
+    if (p && p.accId && tx && !tx.accountId) {
+      tx.accountId = p.accId;
+    }
+    return tx;
+  };
+
+  /* ═══ 12. INIT ═══ */
+  function init() {
+    ensurePage();
+    ensureNavButton();
+    hookNav();
+    hookSwal();
+    hookStorage();
+
+    const addBtn = document.getElementById('btn-add-account');
+    if (addBtn && !addBtn.__bound) {
+      addBtn.__bound = true;
+      addBtn.addEventListener('click', function() { openForm(); });
+    }
+
+    window.addEventListener('accounts:changed', function() {
+      const pg = document.getElementById('page-accounts');
+      if (pg && pg.style.display !== 'none') renderPage();
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+  // Swal geç yüklenirse diye 2. deneme
+  setTimeout(function() { try { init(); } catch(e) {} }, 800);
 })();
 </script>
 </body>
