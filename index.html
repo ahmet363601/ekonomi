@@ -4763,21 +4763,6 @@ input[type="month"].form-input,
 
 <script>
 
-{
-  id: 'acc_xxx',
-  name: 'Ziraat Bankası',
-  type: 'bank' | 'credit_card' | 'cash' | 'wallet',
-  icon: 'fa-building-columns',
-  color: '#0F2A5C',
-  openingBalance: 5000,      // açılış bakiyesi
-  currentBalance: 5000,      // güncel (banka/nakit için)
-  creditLimit: 20000,        // sadece KK
-  usedLimit: 0,              // sadece KK
-  statementDay: 15,          // KK hesap kesim günü
-  dueDay: 25,                // KK son ödeme günü
-  isActive: true,
-  createdAt: 'iso'
-}
   window.addEventListener('error', (e) => {
   console.error('[Global Error]', e.error || e.message);
 });
