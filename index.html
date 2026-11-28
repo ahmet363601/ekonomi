@@ -9643,51 +9643,8 @@ async araOdeme(id) {
       if (i._lpg.litre > 0) metrics.push(`<span class="fuel-record-metric" style="color:var(--info);">💧 <strong>${i._lpg.litre.toFixed(1)}</strong> L</span>`);
       if (i._lpgL100) metrics.push(`<span class="fuel-record-metric" style="color:var(--warning);font-weight:700;">${i._lpgL100.toFixed(2)} L/100km</span>`);
       if (i._benzin.litre > 0) metrics.push(`<span class="fuel-record-metric" style="color:var(--primary);">⛽ <strong>${i._benzin.litre.toFixed(1)}</strong> L</span>`);
-      <!-- ═══════════════════════════════════════════════════════════
-      LPG ANALİZ PANELİ — Bağımsız Blok
-     Konum: Yakıt/Araç sayfası içinde, fuel-panel'in ALTINA
-     ═══════════════════════════════════════════════════════════ -->
-<div class="lpg-panel" id="lpgPanel">
-  <div class="lpg-panel-header" onclick="LPG.toggle()">
-    <div class="lpg-panel-icon"><i class="fas fa-fire-flame-simple"></i></div>
-    <div class="lpg-panel-titles">
-      <div class="lpg-panel-title">LPG Analizi <span class="lpg-live-dot"></span></div>
-      <div class="lpg-panel-sub" id="lpgPanelSub">Yükleniyor…</div>
-    </div>
-  </div>
-  <div class="lpg-panel-body">
-    <div class="lpg-panel-inner">
-      <div class="lpg-period-chips" id="lpgPeriodChips">
-        <button class="lpg-period-chip active" data-period="30">Son 30 Gün</button>
-        <button class="lpg-period-chip" data-period="90">Son 3 Ay</button>
-        <button class="lpg-period-chip" data-period="180">Son 6 Ay</button>
-        <button class="lpg-period-chip" data-period="365">Son 1 Yıl</button>
-        <button class="lpg-period-chip" data-period="0">Tümü</button>
-      </div>
-      <div class="lpg-kpi-grid">
-        <div class="lpg-kpi k-tuketim"><div class="lpg-kpi-label"><i class="fas fa-gauge-high"></i> Toplam Tüketim</div><div class="lpg-kpi-value" id="lpgKpiTuketim">0 <small>L</small></div><div class="lpg-kpi-sub" id="lpgKpiTuketimSub">—</div></div>
-        <div class="lpg-kpi k-maliyet"><div class="lpg-kpi-label"><i class="fas fa-turkish-lira-sign"></i> Toplam Maliyet</div><div class="lpg-kpi-value" id="lpgKpiMaliyet">₺0</div><div class="lpg-kpi-sub" id="lpgKpiMaliyetSub">—</div></div>
-        <div class="lpg-kpi k-ortalama"><div class="lpg-kpi-label"><i class="fas fa-gas-pump"></i> Ort. Litre Fiyatı</div><div class="lpg-kpi-value" id="lpgKpiOrtFiyat">₺0<small>/L</small></div><div class="lpg-kpi-sub" id="lpgKpiOrtFiyatSub">—</div></div>
-        <div class="lpg-kpi k-menzil"><div class="lpg-kpi-label"><i class="fas fa-road"></i> Ort. Tüketim</div><div class="lpg-kpi-value" id="lpgKpiOrtTuketim">0<small>L/100</small></div><div class="lpg-kpi-sub" id="lpgKpiOrtTuketimSub">—</div></div>
-      </div>
-      <div class="lpg-chart-wrap">
-        <canvas id="lpgChart"></canvas>
-        <div class="lpg-chart-empty" id="lpgChartEmpty" style="display:none">
-          <i class="fas fa-chart-line"></i><span>Bu dönemde grafik için yeterli veri yok</span>
-        </div>
-      </div>
-      <div class="lpg-actions-bar">
-        <button class="lpg-action-btn primary" onclick="LPG.openAddForm()"><i class="fas fa-plus"></i> Yeni LPG</button>
-        <button class="lpg-action-btn ghost" onclick="LPG.openHistory()"><i class="fas fa-list"></i> Geçmiş</button>
-      </div>
-      <div class="lpg-recent-header">
-        <div class="lpg-recent-title"><i class="fas fa-clock-rotate-left"></i> Son Kayıtlar</div>
-        <span class="lpg-recent-count" id="lpgRecentCount">0</span>
-      </div>
-      <div id="lpgRecentList"></div>
-    </div>
-  </div>
-</div>
+        
+
 <!-- ═══ LPG PANEL SONU ═══ -->
       return `<div class="fuel-record-row" onclick="App._openFuelRecordDetail(${i.id})">
         <div>
