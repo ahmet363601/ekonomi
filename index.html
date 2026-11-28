@@ -16851,6 +16851,314 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     initBank();
   }
 })();
+/* ═══════════════════════════════════════════════════════════════
+   ACCOUNTS BRIDGE v1.0
+   Hesap ↔ İşlem entegrasyonu
+   ─────────────────────────────────────────────────────────────
+   Yapıştırma yeri: <script> EN SONU, App tanımından sonra
+   Mevcut kodu BOZMAZ — sadece App metodlarını wrap eder
+   ═══════════════════════════════════════════════════════════════ */
+(function(){
+  'use strict';
+  if (window.AccountsBridge) { console.log('[AccountsBridge] zaten kurulu'); return; }
+  if (!window.App) { console.error('[AccountsBridge] App bulunamadı!'); return; }
+
+  const LS_ACC   = 'ebha_accounts';
+  const LS_TXLOG = 'ebha_accounts_txlog';
+  const LS_LAST  = 'ebha_last_account_id';
+
+  // ─── Storage ───
+  function readAccs(){ try { return JSON.parse(localStorage.getItem(LS_ACC) || '[]'); } catch(e){ return []; } }
+  function writeAccs(a){ try { localStorage.setItem(LS_ACC, JSON.stringify(a)); } catch(e){} }
+  function readLog(){ try { return JSON.parse(localStorage.getItem(LS_TXLOG) || '{}'); } catch(e){ return {}; } }
+  function writeLog(l){ try { localStorage.setItem(LS_TXLOG, JSON.stringify(l)); } catch(e){} }
+
+  // ─── Balance helpers (balance / bakiye iki ismi de destekle) ───
+  function getBal(acc){
+    if (!acc) return 0;
+    if (typeof acc.balance === 'number') return acc.balance;
+    if (typeof acc.bakiye  === 'number') return acc.bakiye;
+    return 0;
+  }
+  function setBal(acc, v){
+    if ('balance' in acc) acc.balance = v;
+    else if ('bakiye' in acc) acc.bakiye = v;
+    else acc.balance = v;
+  }
+  function effectOf(amount, tip){ return tip === 'gelir' ? +amount : -amount; }
+
+  // ─── Core: apply / revert ───
+  function applyTx(txId, accountId, amount, tip){
+    if (!accountId || !amount) return null;
+    const accs = readAccs();
+    const acc = accs.find(a => a.id === accountId);
+    if (!acc) { console.warn('[AccountsBridge] Hesap yok:', accountId); return null; }
+    const eff = effectOf(amount, tip);
+    setBal(acc, getBal(acc) + eff);
+    writeAccs(accs);
+    const log = readLog();
+    log[txId] = { accountId, amount, tip, effect: eff, ts: Date.now() };
+    writeLog(log);
+    refreshUI();
+    return eff;
+  }
+
+  function revertTx(txId){
+    const log = readLog();
+    const entry = log[txId];
+    if (!entry) return false;
+    const accs = readAccs();
+    const acc = accs.find(a => a.id === entry.accountId);
+    if (acc) { setBal(acc, getBal(acc) - entry.effect); writeAccs(accs); }
+    delete log[txId];
+    writeLog(log);
+    refreshUI();
+    return true;
+  }
+
+  // ─── UI refresh — hesap modulünün render metodunu bul ───
+  function refreshUI(){
+    const appNames = ['renderHesaplar','renderAccounts','renderHesapList','reloadHesaplar','renderBank','_renderAccounts'];
+    appNames.forEach(n => { if (typeof App[n] === 'function') { try { App[n](); } catch(e){} } });
+    const modNames = ['BankModule','HesapModule','Bank','Accounts'];
+    modNames.forEach(m => {
+      const mod = window[m];
+      if (!mod) return;
+      ['reload','refresh','render','renderList'].forEach(fn => {
+        if (typeof mod[fn] === 'function') { try { mod[fn](); } catch(e){} }
+      });
+    });
+    try { window.dispatchEvent(new CustomEvent('accounts:updated')); } catch(e){}
+  }
+
+  // ─── Form'a hesap dropdown'ı enjekte et ───
+  function injectSelector(){
+    if (document.getElementById('islemHesapGroup')) return;
+    const anchor = document.getElementById('islemMiktarGroup');
+    if (!anchor || !anchor.parentNode) return;
+
+    const accs = readAccs();
+    const div = document.createElement('div');
+    div.className = 'form-group';
+    div.id = 'islemHesapGroup';
+
+    if (!accs.length){
+      div.innerHTML = `<div class="alert alert-warning" style="margin:0;padding:10px 12px;font-size:12px;">
+        <i class="fas fa-info-circle"></i><span>Hesap yok — <strong>Hesaplar</strong> sayfasından ekleyin.</span></div>`;
+    } else {
+      const lastUsed = localStorage.getItem(LS_LAST) || '';
+      div.innerHTML = `
+        <label class="form-label">💳 Hesap <span style="color:var(--text3);font-weight:400;">(opsiyonel)</span></label>
+        <select id="islemHesap" class="form-select" onchange="try{localStorage.setItem('${LS_LAST}',this.value);}catch(e){}">
+          <option value="">— Hesap seçilmedi —</option>
+          ${accs.map(a => {
+            const bal = getBal(a).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
+            const icon = /credit|kredi/i.test(a.type||'') ? '💳' : /saving|birikim/i.test(a.type||'') ? '🏦' : '💰';
+            return `<option value="${a.id}" ${a.id===lastUsed?'selected':''}>${icon} ${a.name || 'İsimsiz'} · ${bal} ₺</option>`;
+          }).join('')}
+        </select>
+      `;
+    }
+    anchor.parentNode.insertBefore(div, anchor.nextSibling);
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // WRAP 1: renderIslemler → dropdown enjekte et
+  // ═══════════════════════════════════════════════════════════
+  const _origRender = App.renderIslemler;
+  if (typeof _origRender === 'function'){
+    App.renderIslemler = async function(){
+      const r = await _origRender.apply(this, arguments);
+      setTimeout(injectSelector, 0);
+      return r;
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // WRAP 2: submitIslem → başarıysa hesaba işle
+  // ═══════════════════════════════════════════════════════════
+  const _origSubmit = App.submitIslem;
+  if (typeof _origSubmit === 'function'){
+    App.submitIslem = async function(){
+      const sel = document.getElementById('islemHesap');
+      const accId = sel ? sel.value : '';
+      const tip = (document.getElementById('islemTipHidden')?.value) || App._islemTip || 'gelir';
+
+      // Öncesi snapshot
+      const before = new Set(
+        (tip === 'gelir' ? state.gelirler : state.giderler).map(x => x.id)
+      );
+
+      const result = await _origSubmit.apply(this, arguments);
+
+      // Başarı kontrolü: yeni item state'e düştü mü?
+      if (accId){
+        const list = tip === 'gelir' ? state.gelirler : state.giderler;
+        const newTx = list.find(x => !before.has(x.id));
+        if (newTx && Number(newTx.miktar) > 0){
+          const eff = applyTx(newTx.id, accId, Number(newTx.miktar), tip);
+          if (eff !== null){
+            const acc = readAccs().find(a => a.id === accId);
+            console.log(`[AccountsBridge] ✅ ${tip} ${newTx.miktar} ₺ → ${acc?.name} | yeni bakiye: ${getBal(acc)} ₺`);
+          }
+        }
+      }
+      return result;
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // WRAP 3: deleteIslem → silindiyse geri al
+  // ═══════════════════════════════════════════════════════════
+  const _origDel = App.deleteIslem;
+  if (typeof _origDel === 'function'){
+    App.deleteIslem = async function(id){
+      const r = await _origDel.apply(this, arguments);
+      // Silindi mi? (aktif + arşiv kontrolü)
+      const stillActive = state.gelirler.some(x => x.id == id) || state.giderler.some(x => x.id == id);
+      let inArchive = false;
+      if (state.archives){
+        for (const k of Object.keys(state.archives)){
+          const a = state.archives[k];
+          if ((a.gelirler||[]).some(x => x.id == id) || (a.giderler||[]).some(x => x.id == id)){
+            inArchive = true; break;
+          }
+        }
+      }
+      if (!stillActive && !inArchive){
+        const ok = revertTx(id);
+        if (ok) console.log(`[AccountsBridge] ♻️ İşlem ${id} silindi → hesap bakiyesi geri alındı`);
+      }
+      return r;
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // WRAP 4: showTransactionDetail → dekontta hesap kartı göster
+  // ═══════════════════════════════════════════════════════════
+  const _origDetail = App.showTransactionDetail;
+  if (typeof _origDetail === 'function'){
+    App.showTransactionDetail = async function(id, tip){
+      const r = await _origDetail.apply(this, arguments);
+      setTimeout(() => {
+        const entry = readLog()[id];
+        if (!entry) return;
+        const popup = document.querySelector('.swal2-popup');
+        if (!popup) return;
+        const html = popup.querySelector('.swal2-html-container');
+        if (!html || html.querySelector('.tx-account-info')) return;
+        const acc = readAccs().find(a => a.id === entry.accountId);
+        if (!acc) return;
+        const icon = /credit|kredi/i.test(acc.type||'') ? '💳' : /saving|birikim/i.test(acc.type||'') ? '🏦' : '💰';
+        const balStr = getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
+        const card = document.createElement('div');
+        card.className = 'tx-account-info';
+        card.style.cssText = 'margin:0 0 12px;padding:11px 13px;background:var(--primary-light);border-radius:10px;border:1.5px solid var(--primary);display:flex;align-items:center;gap:10px;';
+        card.innerHTML = `
+          <div style="font-size:20px;line-height:1;">${icon}</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:10px;color:var(--primary);font-weight:700;text-transform:uppercase;letter-spacing:.5px;opacity:.8;">Bu işlemin hesabı</div>
+            <div style="font-weight:800;font-size:13.5px;color:var(--primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${acc.name||'İsimsiz'}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:9.5px;color:var(--text3);font-weight:700;text-transform:uppercase;">Güncel</div>
+            <div style="font-weight:800;font-size:12px;color:var(--primary);">${balStr} ₺</div>
+          </div>
+        `;
+        html.insertBefore(card, html.firstChild);
+      }, 25);
+      return r;
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // WRAP 5: editIslem → miktar/tip değiştiyse yeniden uygula
+  // ═══════════════════════════════════════════════════════════
+  const _origEdit = App.editIslem;
+  if (typeof _origEdit === 'function'){
+    App.editIslem = async function(id){
+      const oldEntry = readLog()[id];
+      const r = await _origEdit.apply(this, arguments);
+      if (!oldEntry) return r;
+      // Güncel halini bul
+      const newTx = state.gelirler.find(x => x.id == id) || state.giderler.find(x => x.id == id);
+      if (!newTx) return r;
+      // Eski etkiyi geri al, yenisini uygula
+      const accs = readAccs();
+      const acc = accs.find(a => a.id === oldEntry.accountId);
+      if (!acc) return r;
+      const newTip = state.gelirler.some(x => x.id == id) ? 'gelir' : 'gider';
+      const newEff = effectOf(Number(newTx.miktar)||0, newTip);
+      setBal(acc, getBal(acc) - oldEntry.effect + newEff);
+      writeAccs(accs);
+      const log = readLog();
+      log[id] = { accountId: oldEntry.accountId, amount: newTx.miktar, tip: newTip, effect: newEff, ts: Date.now() };
+      writeLog(log);
+      refreshUI();
+      console.log(`[AccountsBridge] ✏️ İşlem ${id} düzenlendi → bakiye farkı: ${newEff - oldEntry.effect} ₺`);
+      return r;
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // PUBLIC API
+  // ═══════════════════════════════════════════════════════════
+  window.AccountsBridge = {
+    getAccounts: readAccs,
+    getBalance: getBal,
+    getTxAccount: function(txId){ return readLog()[txId] || null; },
+    applyTx, revertTx, refreshUI,
+
+    // Bir hesabın hareket listesini modalda göster
+    showAccountTransactions: function(accountId){
+      const acc = readAccs().find(a => a.id === accountId);
+      if (!acc) { Swal.fire({ icon:'warning', title:'Hesap bulunamadı', timer:1800, showConfirmButton:false }); return; }
+
+      const log = readLog();
+      const items = Object.entries(log)
+        .filter(([_, e]) => e.accountId === accountId)
+        .map(([txId, e]) => {
+          const tx = state.gelirler.find(x => x.id == txId) || state.giderler.find(x => x.id == txId);
+          return tx ? { tx, e } : null;
+        })
+        .filter(Boolean)
+        .sort((a,b) => dayjs(b.tx.tarih).valueOf() - dayjs(a.tx.tarih).valueOf());
+
+      const html = items.length
+        ? items.map(({tx, e}) => `
+            <div class="tx-item">
+              <div class="tx-icon ${e.tip}"><i class="fas fa-${e.tip==='gelir'?'arrow-down':'arrow-up'}"></i></div>
+              <div class="tx-info">
+                <div class="tx-title">${UI.escHtml(tx.kategori||'İşlem')}</div>
+                <div class="tx-date">${dayjs(tx.tarih).format('DD MMM YYYY')}${tx.aciklama?' · '+UI.escHtml(tx.aciklama):''}</div>
+              </div>
+              <div class="tx-amount ${e.tip==='gelir'?'pos':'neg'}">${e.tip==='gelir'?'+':'−'}${Number(tx.miktar).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</div>
+            </div>`).join('')
+        : `<div class="empty-state"><i class="fas fa-inbox"></i><p>Henüz hareket yok.<br>Bu hesaba işlem ekleyin.</p></div>`;
+
+      Swal.fire({
+        title: `💳 ${acc.name||'Hesap'}`,
+        html: `<div style="text-align:left;font-size:12px;color:var(--text3);margin-bottom:10px;">
+                  Güncel Bakiye: <strong style="color:var(--primary);font-size:14px;">${getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</strong>
+                </div>
+                <div style="max-height:55vh;overflow-y:auto;">${html}</div>`,
+        width: Math.min(520, window.innerWidth - 24),
+        confirmButtonText: 'Kapat'
+      });
+    },
+
+    // Debug
+    _debug: function(){
+      console.log('Hesaplar:', readAccs());
+      console.log('Tx Log:', readLog());
+    }
+  };
+
+  // İlk kurulumda form zaten açıksa dropdown'ı hemen bas
+  if (document.getElementById('islemMiktarGroup')) injectSelector();
+
+  console.log('[AccountsBridge] ✅ v1.0 kuruldu — hesap↔işlem entegrasyonu aktif');
+})();
 </script>
 </body>
 </html>
