@@ -7632,232 +7632,236 @@ const App = {
   /* ══════════════════════════════════════
      DASHBOARD
   ══════════════════════════════════════ */
-
 async renderDashboard() {
-  const ayF      = Calc.ayFilter();
-  const curKey   = SalaryMonth.currentKey();
-  const curRange = SalaryMonth.range(curKey);
+  if (this._isRenderingDash) return;
+  this._isRenderingDash = true;
 
-  // Aktif dönem (programdaki ay) gelir, gider ve net özeti
-  const ayGelir  = Calc._toplamGelirTum(ayF);
-  const ayGider  = Calc._toplamGiderTum(ayF);
-  const ayNet    = ayGelir - ayGider;
+  try {
+    const ayF      = Calc.ayFilter();
+    const curKey   = SalaryMonth.currentKey();
+    const curRange = SalaryMonth.range(curKey);
 
-  // Alacak / Verecek (aktif borç & alacak)
-  const alacakT  = Calc.aktifBorcAlacak('alacak');
-  const borcT    = Calc.aktifBorcAlacak('borc');
-  const netAV    = alacakT - borcT;
-  const baOzet   = Calc.borcAlacakOzet();
+    const ayGelir  = Calc._toplamGelirTum(ayF);
+    const ayGider  = Calc._toplamGiderTum(ayF);
+    const ayNet    = ayGelir - ayGider;
 
-  // Hesaplar ve Kartlar (varsa state üzerinden oku, yoksa 0)
-  const hesaplarArr = Array.isArray(state.hesaplar) ? state.hesaplar : [];
-  const kartlarArr  = Array.isArray(state.kartlar)  ? state.kartlar  : [];
+    const alacakT  = Calc.aktifBorcAlacak('alacak');
+    const borcT    = Calc.aktifBorcAlacak('borc');
+    const netAV    = alacakT - borcT;
+    const baOzet   = Calc.borcAlacakOzet();
 
-  const hesaplarToplam = hesaplarArr.reduce((s, h) => s + (Number(h.bakiye) || 0), 0);
-  const kartlarBorc    = kartlarArr.reduce((s, k) => s + (Number(k.borc ?? k.bakiye) || 0), 0);
-  const kartlarNet     = -Math.abs(kartlarBorc);
+    const hesaplarArr    = Array.isArray(state.hesaplar) ? state.hesaplar : [];
+    const kartlarArr     = Array.isArray(state.kartlar)  ? state.kartlar  : [];
+    const hesaplarToplam = hesaplarArr.reduce((s, h) => s + (Number(h.bakiye) || 0), 0);
+    const kartlarBorc    = kartlarArr.reduce((s, k) => s + (Number(k.borc ?? k.bakiye) || 0), 0);
+    const kartlarNet     = -Math.abs(kartlarBorc);
+    const donemNetBakiye = ayNet + hesaplarToplam + netAV - Math.abs(kartlarBorc);
 
-  // Dönem Net Bakiyesi: Dönem neti + Hesaplar + Net Alacak/Verecek - Kart Borcu
-  const donemNetBakiye = ayNet + hesaplarToplam + netAV - Math.abs(kartlarBorc);
+    const araclar     = Vehicle.getUpcoming(45);
+    const kmAktif     = Vehicle.getKmAktif();
+    const hasVehicles = Array.isArray(state.araclar) && state.araclar.length > 0;
 
-  // Araç hatırlatıcı verileri
-  const araclar     = Vehicle.getUpcoming(45);
-  const kmAktif     = Vehicle.getKmAktif();
-  const hasVehicles = state.araclar && state.araclar.length > 0;
+    const tabs      = ['tum', 'gelir', 'gider', 'borc'];
+    const tabLabels = { tum: 'Tümü', gelir: 'Gelir', gider: 'Gider', borc: 'Borç/Alacak' };
 
-  const tabs      = ['tum', 'gelir', 'gider', 'borc'];
-  const tabLabels = { tum: 'Tümü', gelir: 'Gelir', gider: 'Gider', borc: 'Borç/Alacak' };
+    const viewEl = document.getElementById('view');
+    if (!viewEl) return;
 
-  document.getElementById('view').innerHTML = `<div class="page-in">
-
-    <div class="hero-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-        <div class="hero-label" style="margin-bottom:0;">Net Bakiye · ${UI.escHtml(SalaryMonth.shortLabel(curKey))}</div>
-        <span style="font-size:10px;opacity:.8;background:rgba(255,255,255,.14);padding:2px 8px;border-radius:99px;">
-          ${curRange.start.substring(5)} → ${curRange.end.substring(5)}
-        </span>
-      </div>
-
-      <div class="hero-amount">${Calc.fmt(donemNetBakiye)}</div>
-
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.16);font-size:11.5px;">
-        <div style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px;">
-          <div style="font-size:10px;opacity:.75;">Hesaplar (${hesaplarArr.length})</div>
-          <strong style="font-size:13px;font-variant-numeric:tabular-nums;">${Calc.fmt(hesaplarToplam)}</strong>
+    viewEl.innerHTML = `<div class="page-in">
+      <div class="hero-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+          <div class="hero-label" style="margin-bottom:0;">Net Bakiye · ${UI.escHtml(SalaryMonth.shortLabel(curKey))}</div>
+          <span style="font-size:10px;opacity:.8;background:rgba(255,255,255,.14);padding:2px 8px;border-radius:99px;">
+            ${curRange.start.substring(5)} → ${curRange.end.substring(5)}
+          </span>
         </div>
-        <div style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px;">
-          <div style="font-size:10px;opacity:.75;">Kartlar (${kartlarArr.length})</div>
-          <strong style="font-size:13px;font-variant-numeric:tabular-nums;">${Calc.fmt(kartlarNet)}</strong>
+
+        <div class="hero-amount">${Calc.fmt(donemNetBakiye)}</div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.16);font-size:11.5px;">
+          <div style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px;">
+            <div style="font-size:10px;opacity:.75;">Hesaplar (${hesaplarArr.length})</div>
+            <strong style="font-size:13px;font-variant-numeric:tabular-nums;">${Calc.fmt(hesaplarToplam)}</strong>
+          </div>
+          <div style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px;">
+            <div style="font-size:10px;opacity:.75;">Kartlar (${kartlarArr.length})</div>
+            <strong style="font-size:13px;font-variant-numeric:tabular-nums;">${Calc.fmt(kartlarNet)}</strong>
+          </div>
+          <div style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px;">
+            <div style="font-size:10px;opacity:.75;">Alacak / Verecek</div>
+            <strong style="font-size:13px;font-variant-numeric:tabular-nums;">
+              +${Calc.fmt(alacakT)} <span style="opacity:.6;">/</span> -${Calc.fmt(borcT)}
+            </strong>
+          </div>
+          <div style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px;">
+            <div style="font-size:10px;opacity:.75;">Dönem Özeti (Gelir − Gider)</div>
+            <strong style="font-size:13px;font-variant-numeric:tabular-nums;">
+              ${ayNet >= 0 ? '+' : ''}${Calc.fmt(ayNet)}
+            </strong>
+          </div>
         </div>
-        <div style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px;">
-          <div style="font-size:10px;opacity:.75;">Alacak / Verecek</div>
-          <strong style="font-size:13px;font-variant-numeric:tabular-nums;">
-            +${Calc.fmt(alacakT)} <span style="opacity:.6;">/</span> -${Calc.fmt(borcT)}
-          </strong>
-        </div>
-        <div style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px;">
-          <div style="font-size:10px;opacity:.75;">Dönem Özeti (Gelir − Gider)</div>
-          <strong style="font-size:13px;font-variant-numeric:tabular-nums;">
-            ${ayNet >= 0 ? '+' : ''}${Calc.fmt(ayNet)}
-          </strong>
+
+        <div class="hero-meta" style="margin-top:10px;">
+          <span><i class="fas fa-arrow-up"></i> Dönem Gelir: ${Calc.fmt(ayGelir)}</span>
+          <span><i class="fas fa-arrow-down"></i> Dönem Gider: ${Calc.fmt(ayGider)}</span>
         </div>
       </div>
 
-      <div class="hero-meta" style="margin-top:10px;">
-        <span><i class="fas fa-arrow-up"></i> Dönem Gelir: ${Calc.fmt(ayGelir)}</span>
-        <span><i class="fas fa-arrow-down"></i> Dönem Gider: ${Calc.fmt(ayGider)}</span>
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="card-label">Bu Dönem Gelir</div>
+          <div class="stat-amount green">${Calc.fmt(ayGelir)}</div>
+          <div style="font-size:9px;color:var(--text3);margin-top:3px;letter-spacing:.2px;">${curRange.start.substring(5)} → ${curRange.end.substring(5)}</div>
+        </div>
+        <div class="stat-card">
+          <div class="card-label">Bu Dönem Gider</div>
+          <div class="stat-amount red">${Calc.fmt(ayGider)}</div>
+          <div style="font-size:9px;color:var(--text3);margin-top:3px;letter-spacing:.2px;">${curRange.start.substring(5)} → ${curRange.end.substring(5)}</div>
+        </div>
+        <div class="stat-card full">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <div class="card-label" style="margin-bottom:0;">Borç & Alacak</div>
+            <button onclick="App.openGoldRateModal()" title="Altın Kuru Güncelle"
+              style="background:var(--warning-light);color:var(--warning);border:1px solid var(--warning);width:26px;height:26px;border-radius:7px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;padding:0;transition:var(--transition);flex-shrink:0;">
+              <i class="fas fa-coins"></i>
+            </button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+              <div style="font-size:10px;color:var(--accent);text-transform:uppercase;font-weight:700;letter-spacing:.4px;">Alacak</div>
+              <div class="stat-amount green" style="font-size:16px;">${Calc.fmt(alacakT)}</div>
+            </div>
+            <div>
+              <div style="font-size:10px;color:var(--danger);text-transform:uppercase;font-weight:700;letter-spacing:.4px;">Borç</div>
+              <div class="stat-amount red" style="font-size:16px;">${Calc.fmt(borcT)}</div>
+            </div>
+          </div>
+          <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11px;">
+            <span style="color:var(--text3);">Net Pozisyon</span>
+            <strong style="color:${netAV >= 0 ? 'var(--accent)' : 'var(--danger)'};font-variant-numeric:tabular-nums;">${Calc.fmt(netAV)}</strong>
+          </div>
+          ${(baOzet.gram > 0 || baOzet.ceyrek > 0) ? `
+            <div style="font-size:10.5px;color:var(--text3);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <span style="opacity:.7;">Altın:</span>
+              ${baOzet.gram > 0 ? `<span><strong style="color:var(--warning);">${baOzet.gram.toLocaleString('tr-TR',{maximumFractionDigits:2})}</strong> gr</span>` : ''}
+              ${baOzet.gram > 0 && baOzet.ceyrek > 0 ? '<span style="opacity:.4;">·</span>' : ''}
+              ${baOzet.ceyrek > 0 ? `<span><strong style="color:var(--warning);">${baOzet.ceyrek.toLocaleString('tr-TR',{maximumFractionDigits:2})}</strong> çeyrek</span>` : ''}
+            </div>
+          ` : ''}
+        </div>
       </div>
-    </div>
 
-    <div class="stat-grid">
-      <div class="stat-card">
-        <div class="card-label">Bu Dönem Gelir</div>
-        <div class="stat-amount green">${Calc.fmt(ayGelir)}</div>
-        <div style="font-size:9px;color:var(--text3);margin-top:3px;letter-spacing:.2px;">${curRange.start.substring(5)} → ${curRange.end.substring(5)}</div>
-      </div>
-      <div class="stat-card">
-        <div class="card-label">Bu Dönem Gider</div>
-        <div class="stat-amount red">${Calc.fmt(ayGider)}</div>
-        <div style="font-size:9px;color:var(--text3);margin-top:3px;letter-spacing:.2px;">${curRange.start.substring(5)} → ${curRange.end.substring(5)}</div>
-      </div>
-      <div class="stat-card full">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <div class="card-label" style="margin-bottom:0;">Borç & Alacak</div>
-          <button onclick="App.openGoldRateModal()" title="Altın Kuru Güncelle"
-            style="background:var(--warning-light);color:var(--warning);border:1px solid var(--warning);width:26px;height:26px;border-radius:7px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;padding:0;transition:var(--transition);flex-shrink:0;">
-            <i class="fas fa-coins"></i>
+      <div class="card">
+        <div class="section-header">
+          <span class="section-title">Aylık Trend</span>
+          <button onclick="App.downloadChart('dashBarChart', 'Gelir_Gider_Trendi')" style="background:none;border:none;color:var(--text3);cursor:pointer;padding:4px;" title="PNG İndir">
+            <i class="fas fa-download"></i>
           </button>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-          <div>
-            <div style="font-size:10px;color:var(--accent);text-transform:uppercase;font-weight:700;letter-spacing:.4px;">Alacak</div>
-            <div class="stat-amount green" style="font-size:16px;">${Calc.fmt(alacakT)}</div>
-          </div>
-          <div>
-            <div style="font-size:10px;color:var(--danger);text-transform:uppercase;font-weight:700;letter-spacing:.4px;">Borç</div>
-            <div class="stat-amount red" style="font-size:16px;">${Calc.fmt(borcT)}</div>
-          </div>
+        <div class="chart-wrap"><canvas id="dashBarChart"></canvas></div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <span class="section-title">Gider Dağılımı (Bu Ay)</span>
+          <button onclick="App.downloadChart('dashDonutChart', 'Gider_Dagilimi')" style="background:none;border:none;color:var(--text3);cursor:pointer;padding:4px;" title="PNG İndir">
+            <i class="fas fa-download"></i>
+          </button>
         </div>
-        <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11px;">
-          <span style="color:var(--text3);">Net Pozisyon</span>
-          <strong style="color:${netAV >= 0 ? 'var(--accent)' : 'var(--danger)'};font-variant-numeric:tabular-nums;">${Calc.fmt(netAV)}</strong>
+        <div class="chart-wrap"><canvas id="dashDonutChart"></canvas></div>
+      </div>
+
+      ${hasVehicles ? `
+      <div class="card" style="border-left:4px solid ${
+        kmAktif.some(k => k.seviye === 'gecti' || k.seviye === 'acil') || araclar.some(a => a.seviye === 'gecti' || a.seviye === 'acil')
+          ? 'var(--danger)'
+          : (kmAktif.some(k => k.seviye === 'yaklasiyor') || araclar.some(a => a.seviye === 'yaklasiyor')
+            ? 'var(--warning)'
+            : 'var(--primary)')
+      };">
+        <div class="section-header">
+          <span class="section-title" style="display:flex;align-items:center;gap:8px;">
+            <i class="fas fa-car" style="color:var(--primary);"></i>
+            Araçlar & Hatırlatıcılar
+          </span>
+          <button onclick="App.openVehicleModal()" class="btn btn-sm btn-ghost" style="padding:0 10px;height:28px;">
+            <i class="fas fa-cog"></i>
+          </button>
         </div>
-        ${(baOzet.gram > 0 || baOzet.ceyrek > 0) ? `
-          <div style="font-size:10.5px;color:var(--text3);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <span style="opacity:.7;">Altın:</span>
-            ${baOzet.gram > 0 ? `<span><strong style="color:var(--warning);">${baOzet.gram.toLocaleString('tr-TR',{maximumFractionDigits:2})}</strong> gr</span>` : ''}
-            ${baOzet.gram > 0 && baOzet.ceyrek > 0 ? '<span style="opacity:.4;">·</span>' : ''}
-            ${baOzet.ceyrek > 0 ? `<span><strong style="color:var(--warning);">${baOzet.ceyrek.toLocaleString('tr-TR',{maximumFractionDigits:2})}</strong> çeyrek</span>` : ''}
-          </div>
-        ` : ''}
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="section-header">
-        <span class="section-title">Aylık Trend</span>
-        <button onclick="App.downloadChart('dashBarChart', 'Gelir_Gider_Trendi')" style="background:none;border:none;color:var(--text3);cursor:pointer;padding:4px;" title="PNG İndir">
-          <i class="fas fa-download"></i>
-        </button>
-      </div>
-      <div class="chart-wrap"><canvas id="dashBarChart"></canvas></div>
-    </div>
-
-    <div class="card">
-      <div class="section-header">
-        <span class="section-title">Gider Dağılımı (Bu Ay)</span>
-        <button onclick="App.downloadChart('dashDonutChart', 'Gider_Dagilimi')" style="background:none;border:none;color:var(--text3);cursor:pointer;padding:4px;" title="PNG İndir">
-          <i class="fas fa-download"></i>
-        </button>
-      </div>
-      <div class="chart-wrap"><canvas id="dashDonutChart"></canvas></div>
-    </div>
-
-    ${hasVehicles ? `
-    <div class="card" style="border-left:4px solid ${
-      kmAktif.some(k => k.seviye === 'gecti' || k.seviye === 'acil') || araclar.some(a => a.seviye === 'gecti' || a.seviye === 'acil')
-        ? 'var(--danger)'
-        : (kmAktif.some(k => k.seviye === 'yaklasiyor') || araclar.some(a => a.seviye === 'yaklasiyor')
-          ? 'var(--warning)'
-          : 'var(--primary)')
-    };">
-      <div class="section-header">
-        <span class="section-title" style="display:flex;align-items:center;gap:8px;">
-          <i class="fas fa-car" style="color:var(--primary);"></i>
-          Araçlar & Hatırlatıcılar
-        </span>
-        <button onclick="App.openVehicleModal()" class="btn btn-sm btn-ghost" style="padding:0 10px;height:28px;">
-          <i class="fas fa-cog"></i>
-        </button>
-      </div>
-      ${state.araclar.map(v => {
-        const km = kmAktif.find(k => k.vid === v.id);
-        const tarihler = araclar.filter(a => a.vid === v.id);
-        return `
-          <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--surface2);">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-              <div>
-                <strong style="font-size:14px;">${UI.escHtml(v.plaka || '—')}</strong>
-                <span style="font-size:11px;color:var(--text3);margin-left:6px;">${UI.escHtml((v.marka||'') + ' ' + (v.model||'')).trim()}</span>
+        ${state.araclar.map(v => {
+          const km = kmAktif.find(k => k.vid === v.id);
+          const tarihler = araclar.filter(a => a.vid === v.id);
+          return `
+            <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--surface2);">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <div>
+                  <strong style="font-size:14px;">${UI.escHtml(v.plaka || '—')}</strong>
+                  <span style="font-size:11px;color:var(--text3);margin-left:6px;">${UI.escHtml((v.marka||'') + ' ' + (v.model||'')).trim()}</span>
+                </div>
               </div>
+              ${km ? `
+                <div style="margin-bottom:8px;padding:10px;background:${km.bg};border-radius:8px;border-left:3px solid ${km.renk};">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span style="font-size:11px;font-weight:700;color:${km.renk};">🛢️ Yağ Bakımı</span>
+                    <span style="font-size:12px;font-weight:800;color:${km.renk};">${km.emoji} ${km.bildirimMetni}</span>
+                  </div>
+                  <div class="progress-track" style="margin:0 0 4px;">
+                    <div class="progress-bar" style="width:${km.ilerleme}%;background:${km.renk};"></div>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;font-size:9.5px;color:var(--text3);margin-bottom:8px;">
+                    <span>Son: ${km.sonBakimKm.toLocaleString('tr-TR')} km</span>
+                    <span>Şu an: ${km.currentKm.toLocaleString('tr-TR')} km</span>
+                    <span>Hedef: ${km.hedefKm.toLocaleString('tr-TR')} km</span>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button onclick="event.stopPropagation();App.showBakimGecmisi(${v.id})" style="flex:1;background:var(--surface);color:var(--text2);border:1px solid var(--border);border-radius:6px;padding:8px;font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;">
+                      <i class="fas fa-history"></i> Bakım Geçmişi (${(v.bakimGecmisi || []).length})
+                    </button>
+                  </div>
+                </div>
+              ` : ''}
+              ${tarihler.map(r => `
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:${r.bg};border-radius:6px;margin-bottom:4px;font-size:11px;">
+                  <span><i class="fas ${r.icon}" style="color:${r.renk};width:14px;"></i> ${r.label}</span>
+                  <span style="color:${r.renk};font-weight:700;">
+                    ${r.emoji} ${r.gecti ? `${Math.abs(r.days)} gün geçti` : (r.bugun ? 'Bugün!' : `${r.days} gün`)}
+                  </span>
+                </div>
+              `).join('')}
             </div>
-            ${km ? `
-              <div style="margin-bottom:8px;padding:10px;background:${km.bg};border-radius:8px;border-left:3px solid ${km.renk};">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                  <span style="font-size:11px;font-weight:700;color:${km.renk};">🛢️ Yağ Bakımı</span>
-                  <span style="font-size:12px;font-weight:800;color:${km.renk};">${km.emoji} ${km.bildirimMetni}</span>
-                </div>
-                <div class="progress-track" style="margin:0 0 4px;">
-                  <div class="progress-bar" style="width:${km.ilerleme}%;background:${km.renk};"></div>
-                </div>
-                <div style="display:flex;justify-content:space-between;font-size:9.5px;color:var(--text3);margin-bottom:8px;">
-                  <span>Son: ${km.sonBakimKm.toLocaleString('tr-TR')} km</span>
-                  <span>Şu an: ${km.currentKm.toLocaleString('tr-TR')} km</span>
-                  <span>Hedef: ${km.hedefKm.toLocaleString('tr-TR')} km</span>
-                </div>
-                <div style="display:flex;gap:6px;">
-                  <button onclick="event.stopPropagation();App.showBakimGecmisi(${v.id})" style="flex:1;background:var(--surface);color:var(--text2);border:1px solid var(--border);border-radius:6px;padding:8px;font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;">
-                    <i class="fas fa-history"></i> Bakım Geçmişi (${(v.bakimGecmisi || []).length})
-                  </button>
-                </div>
-              </div>
-            ` : ''}
-            ${tarihler.map(r => `
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:${r.bg};border-radius:6px;margin-bottom:4px;font-size:11px;">
-                <span><i class="fas ${r.icon}" style="color:${r.renk};width:14px;"></i> ${r.label}</span>
-                <span style="color:${r.renk};font-weight:700;">
-                  ${r.emoji} ${r.gecti ? `${Math.abs(r.days)} gün geçti` : (r.bugun ? 'Bugün!' : `${r.days} gün`)}
-                </span>
-              </div>
-            `).join('')}
-          </div>
-        `;
-      }).join('')}
-    </div>
-    ` : ''}
+          `;
+        }).join('')}
+      </div>
+      ` : ''}
 
-    <div class="card">
-      <div class="section-header">
-        <span class="section-title">Son İşlemler</span>
+      <div class="card">
+        <div class="section-header">
+          <span class="section-title">Son İşlemler</span>
+        </div>
+        <div class="tab-chips mb-12" id="recentTabs" style="margin-bottom:12px;">
+          ${tabs.map(t => `<span class="chip${this._recentTab===t?' active':''}" data-val="${t}" onclick="App.setRecentTab('${t}')">${tabLabels[t]}</span>`).join('')}
+        </div>
+        <div id="recentList"></div>
+        <div class="pagination">
+          <button class="pg-btn" id="prevPg" onclick="App.prevRecentPage()"><i class="fas fa-chevron-left"></i></button>
+          <span class="pg-info" id="pgInfo">1 / 1</span>
+          <button class="pg-btn" id="nextPg" onclick="App.nextRecentPage()"><i class="fas fa-chevron-right"></i></button>
+        </div>
       </div>
-      <div class="tab-chips mb-12" id="recentTabs" style="margin-bottom:12px;">
-        ${tabs.map(t => `<span class="chip${this._recentTab===t?' active':''}" data-val="${t}" onclick="App.setRecentTab('${t}')">${tabLabels[t]}</span>`).join('')}
-      </div>
-      <div id="recentList"></div>
-      <div class="pagination">
-        <button class="pg-btn" id="prevPg" onclick="App.prevRecentPage()"><i class="fas fa-chevron-left"></i></button>
-        <span class="pg-info" id="pgInfo">1 / 1</span>
-        <button class="pg-btn" id="nextPg" onclick="App.nextRecentPage()"><i class="fas fa-chevron-right"></i></button>
-      </div>
-    </div>
-  </div>`;
+    </div>`;
 
-  requestAnimationFrame(() => {
-    Charts.bar('dashBarChart', Calc.aylikTrend(6));
-    Charts.donut('dashDonutChart', Calc.kategoriGiderler(ayF));
-  });
-  await this.renderRecentList();
-}
+    requestAnimationFrame(() => {
+      Charts.bar('dashBarChart', Calc.aylikTrend(6));
+      Charts.donut('dashDonutChart', Calc.kategoriGiderler(ayF));
+    });
+
+    if (typeof this.renderRecentList === 'function') {
+      await this.renderRecentList();
+    }
+  } finally {
+    this._isRenderingDash = false;
+  }
+},
 
   /* ── AKARYAKIT — Çift Yakıt ── */
   _fuelTipCurrent: 'benzin',
