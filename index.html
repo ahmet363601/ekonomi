@@ -96,7 +96,8 @@
   <script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.10/plugin/advancedFormat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+
 <style>
 /* ═══════════════════════════════════════════════════════════════
    EBHA FİNANS · v6.0 — Kurumsal iOS PWA Tema
@@ -7794,7 +7795,7 @@ async _showBorcDetail(id) {
     }
   },
   
-  async deleteArchive(key) {
+   async deleteArchive(key) {
     const archive = state.archives[key];
     if (!archive) { showToast('⚠️ Arşiv bulunamadı'); return; }
 
@@ -7803,27 +7804,28 @@ async _showBorcDetail(id) {
     const aGiderler  = Array.isArray(archive.giderler) ? archive.giderler : [];
     const aLoglar    = Array.isArray(archive.loglar)   ? archive.loglar   : [];
 
-    const toplamKayit = aGelirler.length + aGiderler.length;
     const result = await Swal.fire({
       icon: 'warning',
-      title: 'Arşiv: ' + SalaryMonth.label(key),
-      html: `<div style="text-align:left;font-size:13px;line-height:1.6;">
-        Bu arşivde <strong>${aGelirler.length}</strong> gelir, <strong>${aGiderler.length}</strong> gider
-        ve <strong>${aLoglar.length}</strong> log kaydı var.<br><br>
-        <strong>Geri Yükle</strong>: kayıtlar ana listeye eklenir, arşiv kaldırılır.<br>
-        <strong>Kalıcı Sil</strong>: arşiv ve içindeki ${toplamKayit} işlem geri alınamaz şekilde silinir.
+      title: '🗑️ Arşivi Sil',
+      html: `<div style="text-align:left;">
+        <div style="padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:12px;">
+          <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">Arşiv</div>
+          <div style="font-family:'Plus Jakarta Sans';font-size:15px;font-weight:800;">${SalaryMonth.shortLabel(key)}</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:2px;">${range.start} → ${range.end}</div>
+        </div>
+        <p><strong>${aGelirler.length}</strong> gelir · <strong>${aGiderler.length}</strong> gider · <strong>${aLoglar.length}</strong> log içeriyor.</p>
+        <p style="font-size:12px;color:#94a3b8;margin-top:10px;">Ne yapmak istersiniz?</p>
       </div>`,
       showDenyButton: true,
       showCancelButton: true,
       confirmButtonText: '🗑️ Kalıcı Sil',
-      denyButtonText: '↩️ Geri Yükle',
-      cancelButtonText: 'Vazgeç',
+      denyButtonText:    '↩️ Ana Listeye Geri Yükle',
+      cancelButtonText:  'İptal',
       confirmButtonColor: '#DC2626',
-      denyButtonColor: '#2563EB',
-      width: Math.min(480, window.innerWidth - 24)
+      denyButtonColor:    '#D97706',
+      width: Math.min(520, window.innerWidth - 24)
     });
 
-    /* İptal → hiçbir şey yapma */
     /* İptal → hiçbir şey yapma */
     if (result.isDismissed) return;
 
@@ -7892,7 +7894,6 @@ async _showBorcDetail(id) {
 
     await this.renderArsiv();
   },
-
   
   /* ══════════════════════════════════════
      BORÇ & ALACAK
@@ -8867,8 +8868,29 @@ async araOdeme(id) {
     const el = document.getElementById('fuelAnalysisCard');
     if (!el) return;
 
-    const stats = Calc.fuelStats();
-    if (stats.count === 0) { el.innerHTML = ''; return; }
+const stats = Calc.fuelStats();
+
+/* Kayıt yoksa bile yükleme butonu görünsün */
+if (stats.count === 0) {
+  el.innerHTML = `<div class="card" style="border-left:4px solid var(--info);padding:14px;">
+    <div class="section-header" style="flex-wrap:wrap;margin-bottom:0;">
+      <span class="section-title" style="display:flex;align-items:center;gap:8px;">
+        <i class="fas fa-gas-pump" style="color:var(--info);"></i>
+        Akaryakıt Analizi
+      </span>
+      <label style="background:var(--warning-light);color:var(--warning);border:1px solid var(--warning);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;">
+        <i class="fas fa-file-import"></i> Yedek Yükle
+        <input type="file" accept=".json" style="display:none;"
+               onchange="App.importFuelStatsJSON(this.files[0]); this.value='';">
+      </label>
+    </div>
+    <div style="font-size:12px;color:var(--text3);margin-top:10px;text-align:center;padding:8px;">
+      <i class="fas fa-info-circle"></i>
+      Akaryakıt kaydı yok. Daha önce aldığınız bir JSON yedeğini buradan yükleyebilirsiniz.
+    </div>
+  </div>`;
+  return;
+}
 
     const l = stats.lpg;
     const b = stats.benzin;
@@ -8902,6 +8924,14 @@ async araOdeme(id) {
           <button onclick="App.exportFuelChartPNG()" style="background:var(--primary-light);color:var(--primary);border:1px solid var(--primary);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;">
             <i class="fas fa-image"></i> PNG
           </button>
+        <button onclick="App.exportFuelStatsJSON()" style="background:var(--accent-light);color:var(--accent);border:1px solid var(--accent);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;">
+          <i class="fas fa-file-code"></i> Yedek
+        </button>
+        <label style="background:var(--warning-light);color:var(--warning);border:1px solid var(--warning);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;">
+          <i class="fas fa-file-import"></i> Yükle
+          <input type="file" accept=".json" style="display:none;"
+                 onchange="App.importFuelStatsJSON(this.files[0]); this.value='';">
+        </label>
         </div>
       </div>
 
@@ -9600,7 +9630,239 @@ async araOdeme(id) {
       Swal.fire({ icon: 'error', title: 'PDF Hatası', text: err.message || 'Rapor oluşturulamadı' });
     }
   },
+  /* ⛽ AKARYAKIT İSTATİSTİKLERİ — Bağımsız JSON export */
+  async exportFuelStatsJSON() {
+    try {
+      const stats = Calc.fuelStats();
+      if (stats.count === 0) {
+        showToast('ℹ️ Akaryakıt kaydı yok');
+        return;
+      }
 
+      const data = {
+        _type: 'ebha_akaryakit_analiz',
+        _version: '1.0',
+        appName: 'EBHA Mani',
+        exportedAt: new Date().toISOString(),
+
+        /* HAM KAYITLAR — ileride ana yedekle birleştirilebilir */
+        records: stats.items.map(i => ({
+          id: i.id,
+          tarih: i.tarih,
+          kategori: i.kategori,
+          miktar: i.miktar,
+          aciklama: i.aciklama || '',
+          fuel: i.fuel
+        })),
+
+        /* HESAPLANMIŞ İSTATİSTİKLER — referans/analiz amaçlı */
+        statistics: {
+          toplamDolum: stats.count,
+          lpg: {
+            dolum: stats.lpg.count,
+            toplamLitre: stats.lpg.totalLitre,
+            toplamTL:    stats.lpg.totalTL,
+            toplamKm:    stats.lpg.totalKm,
+            ortalamaL100:   stats.lpg.avgL100,
+            ortalamaTlKm:   stats.lpg.avgTlPerKm,
+            ortalamaFiyat:  stats.lpg.avgFiyat,
+            dagilim: stats.lpg.stats,
+            dolumAraligi: stats.lpg.dolumAraligi,
+            fiyatTrendi:  stats.lpg.fiyatTrend,
+            tuketimTrendi: stats.lpg.trend,
+            projeksiyon:  stats.lpg.projeksiyon,
+            enVerimli: stats.lpg.enEkonomik ? {
+              tarih: stats.lpg.enEkonomik.tarih,
+              l100: stats.lpg.enEkonomik._lpgL100
+            } : null,
+            enYuksek: stats.lpg.enPahali ? {
+              tarih: stats.lpg.enPahali.tarih,
+              l100: stats.lpg.enPahali._lpgL100
+            } : null,
+            aylik: stats.lpg.monthly.map(m => ({
+              donem: m.label,
+              litre: m.lpgLitre,
+              tutar: m.lpgTL,
+              km: m.km,
+              l100: m.avgL100
+            }))
+          },
+          benzin: {
+            dolum: stats.benzin.count,
+            toplamLitre: stats.benzin.totalLitre,
+            toplamTL:    stats.benzin.totalTL,
+            ortalamaFiyat: stats.benzin.avgFiyat,
+            fiyatTrendi: stats.benzin.fiyatTrend
+          }
+        }
+      };
+
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = Object.assign(document.createElement('a'), {
+        href: url,
+        download: `ebhamani_akaryakit_${dayjs().format('YYYY-MM-DD_HHmm')}.json`
+      });
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`📥 ${stats.count} dolum + istatistikler yedeklendi`);
+    } catch (e) {
+      console.error('[exportFuelStatsJSON]', e);
+      Swal.fire({ icon: 'error', title: 'Yedek Hatası', text: e.message });
+    }
+  },
+  /* ⛽ AKARYAKIT JSON YEDEĞİNİ GERİ YÜKLE */
+async importFuelStatsJSON(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    try {
+      const raw = JSON.parse(e.target.result);
+
+      /* 1) Format doğrulama */
+      if (!raw || raw._type !== 'ebha_akaryakit_analiz') {
+        Swal.fire({
+          icon: 'error',
+          title: 'Geçersiz Dosya',
+          html: `<p>Bu dosya akaryakıt analizi yedeği değil.</p>
+                 <p style="font-size:12px;color:var(--text3);margin-top:6px;">
+                   Beklenen <code>"_type": "ebha_akaryakit_analiz"</code> alanı yok.
+                 </p>`,
+          confirmButtonText: 'Tamam'
+        });
+        return;
+      }
+
+      /* 2) Kayıt doğrulama */
+      const records = Array.isArray(raw.records) ? raw.records : [];
+      const valid = records.filter(r =>
+        r && typeof r === 'object' &&
+        r.id && r.tarih && r.miktar != null &&
+        r.fuel && typeof r.fuel === 'object'
+      );
+
+      if (!valid.length) {
+        Swal.fire({
+          icon: 'error',
+          title: 'Geçersiz Kayıt',
+          text: 'Dosyada geçerli akaryakıt kaydı bulunamadı.'
+        });
+        return;
+      }
+
+      /* 3) Mevcut ID'ler — aktif + tüm arşivler */
+      const existingIds = new Set();
+      state.giderler.forEach(g => existingIds.add(String(g.id)));
+      Object.values(state.archives).forEach(a => {
+        if (Array.isArray(a.giderler)) {
+          a.giderler.forEach(g => existingIds.add(String(g.id)));
+        }
+      });
+
+      /* 4) Yeni kayıtları ayır */
+      const yeniKayitlar = valid.filter(r => !existingIds.has(String(r.id)));
+
+      if (!yeniKayitlar.length) {
+        Swal.fire({
+          icon: 'info',
+          title: 'Yeni Kayıt Yok',
+          text: `${valid.length} kaydın tümü sistemde zaten mevcut.`
+        });
+        return;
+      }
+
+      /* 5) Onay */
+      const result = await Swal.fire({
+        icon: 'question',
+        title: '⛽ Akaryakıt Yedeği Yükle',
+        html: `<div style="text-align:left;">
+          <p>Dosyada <strong>${valid.length}</strong> kayıt bulundu.</p>
+          <div style="margin:12px 0;padding:10px;background:var(--surface2);border-radius:8px;font-size:12px;">
+            <div style="display:flex;justify-content:space-between;padding:3px 0;">
+              <span>Zaten mevcut:</span>
+              <strong style="color:var(--text3);">${valid.length - yeniKayitlar.length}</strong>
+            </div>
+            <div style="display:flex;justify-content:space-between;padding:3px 0;">
+              <span>Yeni eklenecek:</span>
+              <strong style="color:var(--accent);">${yeniKayitlar.length}</strong>
+            </div>
+          </div>
+          <div style="padding:10px;background:var(--primary-light);border-radius:8px;font-size:11.5px;line-height:1.6;color:var(--text2);">
+            ✅ Sadece <strong>yeni kayıtlar</strong> eklenecek. Mevcut verileriniz korunur. ID çakışması engellenir.
+          </div>
+        </div>`,
+        showCancelButton: true,
+        confirmButtonText: '✅ Yükle',
+        cancelButtonText: 'İptal',
+        width: Math.min(440, window.innerWidth - 24)
+      });
+      if (!result.isConfirmed) return;
+
+      /* 6) Dağıtım — aktif vs arşiv */
+      let activeAdded = 0;
+      let archiveAdded = 0;
+
+      yeniKayitlar.forEach(r => {
+        const item = {
+          id: r.id,
+          miktar: Number(r.miktar) || 0,
+          kategori: (r.kategori === 'Akaryakıt') ? 'Araç Yakıt' : (r.kategori || 'Araç Yakıt'),
+          tarih: r.tarih,
+          aciklama: r.aciklama || '',
+          fuel: r.fuel,
+          createdAt: r.createdAt || new Date().toISOString()
+        };
+
+        const monthKey = SalaryMonth.keyOf(r.tarih);
+
+        if (state.archives[monthKey]) {
+          if (!Array.isArray(state.archives[monthKey].giderler)) {
+            state.archives[monthKey].giderler = [];
+          }
+          state.archives[monthKey].giderler.push(item);
+          archiveAdded++;
+        } else {
+          state.giderler.push(item);
+          activeAdded++;
+        }
+      });
+
+      /* 7) Kaydet */
+      if (activeAdded > 0)  await saveGiderler();
+      if (archiveAdded > 0) await saveArchives();
+
+      await addLog('json_import',
+        `Akaryakıt yedeği: ${yeniKayitlar.length} kayıt (${activeAdded} aktif, ${archiveAdded} arşiv)`,
+        { kaynak: 'fuel_json_import' });
+
+      /* 8) Başarı mesajı */
+      Swal.fire({
+        icon: 'success',
+        title: '✅ Yükleme Tamamlandı',
+        html: `<p><strong>${yeniKayitlar.length}</strong> akaryakıt kaydı eklendi.</p>
+               ${archiveAdded > 0
+                 ? `<p style="font-size:12px;color:var(--text3);margin-top:6px;">
+                      ${activeAdded} aktif listeye · ${archiveAdded} arşive
+                    </p>`
+                 : ''}`,
+        confirmButtonText: 'Tamam'
+      });
+
+      /* 9) Rapor sayfasını yenile */
+      await this.renderRapor();
+
+    } catch (err) {
+      console.error('[importFuelStatsJSON]', err);
+      Swal.fire({
+        icon: 'error',
+        title: 'Yükleme Hatası',
+        text: err.message || 'JSON formatı hatalı veya bozuk.'
+      });
+    }
+  };
+  reader.onerror = () => Swal.fire({ icon: 'error', title: 'Dosya Okunamadı' });
+  reader.readAsText(file);
+},
   /* ⛽ Akaryakıt Trend PNG */
   async exportFuelChartPNG() {
     try {
@@ -12453,15 +12715,20 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
     }
   },
 
-  async exportToJSON() {
+async exportToJSON() {
     try {
       const data = {
-        version: '6.0',
+        version: '6.1',                                    // ⬅️ yükselt
         appName: 'EBHA Mani',
         exportDate: new Date().toISOString(),
+
+        // ─── ANA VERİLER ───
         gelirler:      state.gelirler,
-        giderler:      state.giderler,
+        giderler:      state.giderler,          // ⛽ yakıt detayları bunun içinde
         borcalacaklar: state.borcalacaklar,
+        gorevler:      state.gorevler,          // ✅ YENİ
+
+        // ─── YAPILANDIRMA ───
         kategoriler:   state.kategoriler,
         limitler:      state.limitler,
         ayarlar:       {
@@ -12470,8 +12737,15 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
           ceyrekAltinFiyati:      state.ayarlar.ceyrekAltinFiyati,
           maasGun:                state.ayarlar.maasGun || 15
         },
+
+        // ─── ARŞİV + ARAÇ + BİLDİRİM ───
         archives:      state.archives,
         araclar:       state.araclar,
+        notifications: state.notifications,      // ✅ YENİ
+
+        // ─── HESAPLANMIŞ SNAPSHOT (bilgi amaçlı, restore için değil) ───
+        fuelStats:     Calc.fuelStats(),         // ✅ YENİ
+
         logs:          state.logs.slice(0, 100)
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type:'application/json' });
@@ -12480,15 +12754,16 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       localStorage.setItem('last_backup_date', new Date().toISOString());
-      _lastBackupTime = Date.now();   // 🆕 auto backup timer'ı sıfırla
+      _lastBackupTime = Date.now();
 
       const stats = {
         gelir: state.gelirler.length,
         gider: state.giderler.length,
-        borc: state.borcalacaklar.length,
+        borc:  state.borcalacaklar.length,
+        gorev: state.gorevler.length,                    // ✅
         arsiv: Object.keys(state.archives).length
       };
-      showToast(`💾 Yedek alındı! (${stats.gelir} gelir · ${stats.gider} gider · ${stats.borc} borç · ${stats.arsiv} arşiv)`);
+      showToast(`💾 Yedek alındı! (${stats.gelir} gelir · ${stats.gider} gider · ${stats.borc} borç · ${stats.gorev} görev · ${stats.arsiv} arşiv)`);
     } catch (e) {
       console.error('[exportToJSON] Hata:', e);
       Swal.fire({ icon: 'error', title: 'Yedek Hatası', text: e.message || 'Yedek alınamadı' });
@@ -12562,7 +12837,30 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
             a && typeof a === 'object' && a.plaka
           ).map(a => ({ ...a, id: a.id || Date.now() + Math.random() }));
         }
-        let newAyarlar = { ...state.ayarlar };
+
+        /* 🆕 GÖREVLER */
+        let newGorevler = [];
+        let gorevlerDosyadaVar = Array.isArray(data.gorevler);
+        if (gorevlerDosyadaVar) {
+          newGorevler = data.gorevler
+            .filter(g => g && typeof g === 'object' && g.baslik && String(g.baslik).trim())
+            .map(g => ({
+              id: g.id || (Date.now() + Math.random()),
+              baslik: String(g.baslik).trim(),
+              aciklama: typeof g.aciklama === 'string' ? g.aciklama : '',
+              oncelik: ['dusuk','normal','yuksek','kritik'].includes(g.oncelik) ? g.oncelik : 'normal',
+              tarih: g.tarih || null,
+              tamamlandi: !!g.tamamlandi,
+              tamamlanmaTarihi: g.tamamlanmaTarihi || null,
+              arsivlendi: !!g.arsivlendi,
+              arsivTarihi: g.arsivTarihi || null,
+              olusturulma: g.olusturulma || new Date().toISOString(),
+              guncellenme: g.guncellenme || new Date().toISOString(),
+              altGorevler: Array.isArray(g.altGorevler) ? g.altGorevler : []
+            }));
+        }
+
+        let newAyarlar = { ...state.ayarlar };        // ← sonra buraya
         if (data.ayarlar && typeof data.ayarlar === 'object') {
           const mg = parseInt(data.ayarlar.maasGun, 10);
           newAyarlar = {
@@ -12594,6 +12892,9 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
               </div>
               <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;">
                 <span>Araçlar:</span><strong>${newAraclar.length}</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;">
+                <span>Görevler:</span><strong>${gorevlerDosyadaVar ? newGorevler.length : '— (dosyada yok)'}</strong>
               </div>
             </div>
             <p style="font-size:12px;color:#DC2626;font-weight:600;">⚠️ Mevcut verileriniz TAMAMEN DEĞİŞTİRİLECEK!</p>
@@ -12638,9 +12939,16 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
         state.archives      = newArchives;
         state.ayarlar       = newAyarlar;
         state.araclar       = newAraclar;
+
+        /* 🆕 Görevler — dosyada varsa değiştir, yoksa koru */
+        if (gorevlerDosyadaVar) {
+          state.gorevler = newGorevler;
+        }
+
         state.logs          = [];
 
         await saveAllData();
+        
         /* 🆕 Kategori versiyonunu SET et — import edilen özel kategoriler korunsun.
            Eski 'Akaryakıt' yukarıda zaten 'Araç Yakıt'a çevrildi, Bug 1 geri dönmez. */
         localStorage.setItem('kat_version', String(KAT_VERSION));
@@ -13373,6 +13681,7 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
     `;
 
     /* ═══ HIZLI EKLE ═══ */
+    /* ═══ HIZLI EKLE ═══ */
     const quickAddHTML = `
       <div class="task-quick-add">
         <input type="text" id="quickTaskInput" class="task-quick-input"
@@ -13385,6 +13694,23 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
                 style="background:var(--surface);color:var(--primary);border:1px solid var(--primary);">
           <i class="fas fa-sliders"></i>
         </button>
+      </div>
+    `;
+
+    /* ═══ GÖREV JSON YEDEK ═══ */
+    const gorevYedekHTML = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px;">
+        <button class="btn btn-ghost btn-sm" onclick="App.exportGorevlerJSON()"
+                style="font-size:11px;height:34px;" title="Görevleri JSON olarak indir">
+          <i class="fas fa-download"></i> Görevleri Yedekle
+        </button>
+        <label class="btn btn-ghost btn-sm"
+               style="font-size:11px;height:34px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;margin:0;"
+               title="JSON'dan görev yükle">
+          <i class="fas fa-upload"></i> Görev Yükle
+          <input type="file" accept=".json" style="display:none;"
+                 onchange="App.importGorevlerJSON(this.files[0]); this.value='';">
+        </label>
       </div>
     `;
 
@@ -13473,6 +13799,7 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
     document.getElementById('view').innerHTML = `<div class="page-in">
       ${statHTML}
       ${quickAddHTML}
+      ${gorevYedekHTML}       <!-- ✅ YENİ -->
       ${tabsHTML}
       ${searchSortHTML}
       ${priFilterHTML}
@@ -13736,7 +14063,159 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
       showToast(`📦 ${n} görev arşivlendi`);
     }
   },
+  /* 🎯 GÖREV BAĞIMSIZ JSON EXPORT */
+  async exportGorevlerJSON() {
+    try {
+      if (!state.gorevler.length) {
+        showToast('ℹ️ Yedeklenecek görev yok');
+        return;
+      }
+      const data = {
+        _type: 'ebha_gorevler_backup',
+        _version: '1.0',
+        appName: 'EBHA Mani',
+        exportedAt: new Date().toISOString(),
+        count: state.gorevler.length,
+        ozet: {
+          aktif:      state.gorevler.filter(g => !g.tamamlandi && !g.arsivlendi).length,
+          tamamlanan: state.gorevler.filter(g => g.tamamlandi && !g.arsivlendi).length,
+          arsiv:      state.gorevler.filter(g => g.arsivlendi).length
+        },
+        gorevler: state.gorevler
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = Object.assign(document.createElement('a'), {
+        href: url,
+        download: `ebhamani_gorevler_${dayjs().format('YYYY-MM-DD_HHmm')}.json`
+      });
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`📥 ${state.gorevler.length} görev yedeklendi`);
+    } catch (e) {
+      console.error('[exportGorevlerJSON]', e);
+      Swal.fire({ icon: 'error', title: 'Yedek Hatası', text: e.message || 'Görevler yedeklenemedi' });
+    }
+  },
 
+  /* 🎯 GÖREV BAĞIMSIZ JSON IMPORT */
+  async importGorevlerJSON(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const raw = JSON.parse(e.target.result);
+
+        /* 3 format desteklenir:
+           1) { _type: 'ebha_gorevler_backup', gorevler: [...] }
+           2) { gorevler: [...] }   (ana yedekten alınmış kısım)
+           3) [...]                 (sadece dizi) */
+        let kaynak = [];
+        if (Array.isArray(raw)) {
+          kaynak = raw;
+        } else if (raw && Array.isArray(raw.gorevler)) {
+          kaynak = raw.gorevler;
+        }
+
+        const valid = kaynak.filter(g =>
+          g && typeof g === 'object' &&
+          g.baslik && String(g.baslik).trim()
+        );
+
+        if (!valid.length) {
+          Swal.fire({
+            icon: 'error',
+            title: 'Geçersiz Dosya',
+            text: 'Bu dosyada geçerli görev bulunamadı (en az "baslik" alanı olmalı).'
+          });
+          return;
+        }
+
+        const mevcutAdet = state.gorevler.length;
+
+        const result = await Swal.fire({
+          icon: 'question',
+          title: '🎯 Görevleri Yükle',
+          html: `<div style="text-align:left;">
+            <p><strong>${valid.length}</strong> geçerli görev bulundu.</p>
+            <div style="margin:12px 0;padding:10px;background:var(--surface2);border-radius:8px;font-size:12px;">
+              <div style="display:flex;justify-content:space-between;padding:3px 0;">
+                <span>Mevcut görev:</span><strong>${mevcutAdet}</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:3px 0;">
+                <span>Yüklenecek:</span><strong style="color:var(--primary);">${valid.length}</strong>
+              </div>
+            </div>
+            <div style="padding:10px;background:var(--primary-light);border-radius:8px;font-size:11.5px;line-height:1.6;color:var(--text2);">
+              <strong>🔀 Birleştir:</strong> Mevcut görevler korunur, yeniler eklenir (ID çakışması engellenir).<br>
+              <strong style="color:var(--danger);">♻️ Değiştir:</strong> Mevcut tüm görevler silinir, sadece yüklenen kalır.
+            </div>
+          </div>`,
+          showDenyButton: true,
+          showCancelButton: true,
+          confirmButtonText: '🔀 Birleştir',
+          denyButtonText: '♻️ Değiştir',
+          cancelButtonText: 'İptal',
+          denyButtonColor: '#DC2626',
+          width: Math.min(480, window.innerWidth - 24)
+        });
+
+        if (result.isDismissed) return;
+
+        const isReplace = result.isDenied;
+
+        const hazir = valid.map(g => ({
+          id: g.id || (Date.now() + Math.random()),
+          baslik: String(g.baslik).trim(),
+          aciklama: typeof g.aciklama === 'string' ? g.aciklama : '',
+          oncelik: ['dusuk','normal','yuksek','kritik'].includes(g.oncelik) ? g.oncelik : 'normal',
+          tarih: g.tarih || null,
+          tamamlandi: !!g.tamamlandi,
+          tamamlanmaTarihi: g.tamamlanmaTarihi || null,
+          arsivlendi: !!g.arsivlendi,
+          arsivTarihi: g.arsivTarihi || null,
+          olusturulma: g.olusturulma || new Date().toISOString(),
+          guncellenme: g.guncellenme || new Date().toISOString(),
+          altGorevler: Array.isArray(g.altGorevler) ? g.altGorevler : []
+        }));
+
+        let eklenenAdet = 0;
+        if (isReplace) {
+          state.gorevler = hazir;
+          eklenenAdet = hazir.length;
+        } else {
+          const mevcutIds = new Set(state.gorevler.map(g => String(g.id)));
+          const yeni = hazir.filter(g => !mevcutIds.has(String(g.id)));
+          state.gorevler = [...state.gorevler, ...yeni];
+          eklenenAdet = yeni.length;
+        }
+
+        await saveGorevler();
+        await addLog('gorev_arsivle',
+          `JSON ${isReplace ? 'değiştirdi' : 'birleştirdi'}: ${eklenenAdet} görev`,
+          { kaynak: 'gorev_json_import' });
+
+        showToast(
+          isReplace
+            ? `✅ ${eklenenAdet} görev yüklendi (önceki ${mevcutAdet} silindi)`
+            : `✅ ${eklenenAdet} görev birleştirildi`
+        );
+
+        this._updateTaskBadge();
+        await this.renderGorevler();
+
+      } catch (err) {
+        console.error('[importGorevlerJSON]', err);
+        Swal.fire({
+          icon: 'error',
+          title: 'Geçersiz Dosya',
+          text: err.message || 'JSON formatı hatalı veya bozuk.'
+        });
+      }
+    };
+    reader.onerror = () => Swal.fire({ icon: 'error', title: 'Dosya Okunamadı' });
+    reader.readAsText(file);
+  },
   async _bulkDeleteArsiv() {
     const arsiv = state.gorevler.filter(g => g.arsivlendi);
     if (!arsiv.length) return;
