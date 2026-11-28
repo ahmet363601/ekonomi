@@ -16855,424 +16855,534 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
 </script>
 <script>
 /* ═══════════════════════════════════════════════════════════════
-   TX BRIDGE v3.4 — Tek IIFE, doğru alanlar, kapsamlı teşhis
+   TX BRIDGE v3.5 — Hesap ↔ İşlem tam entegrasyon
    ═══════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
-  if (window.TxBridge && window.TxBridge.__version === '3.4') { console.log('[TxBridge] v3.4 kurulu'); return; }
-  if (!window.App) { console.error('[TxBridge] ❌ App yok'); return; }
+  if (window.TxBridge && window.TxBridge.__version === '3.5') { console.log('[TxBridge] v3.5 kurulu'); return; }
+  if (!window.App || !window.CRUD) { console.error('[TxBridge] ❌ App/CRUD yok'); return; }
+  const MARK = 'TxBridge-v35';
 
-  console.log('[TxBridge] 🔧 v3.4 kuruluyor...');
-  if (window.TxBridge) console.log('[TxBridge] ⚠️ Önceki sürüm:', window.TxBridge.__version, '— üzerine yazılacak');
+  /* ═════════ BLOK 1 · YARDIMCILAR + KURAL MOTORU ═════════ */
+  const LS_ACC='ebha_accounts', LS_TXLOG='ebha_accounts_txlog', LS_TRASH='ebha_accounts_txtrash', LS_LAST='ebha_last_account_id';
+  const CARD_CAT = 'Kredi / Borç Ödemesi';          // kart borcu ödemesi bu kategoride açılır
 
-  const LS_ACC='ebha_accounts', LS_TXLOG='ebha_accounts_txlog', LS_LAST='ebha_last_account_id';
-  const readAccs  = () => { try { return JSON.parse(localStorage.getItem(LS_ACC)||'[]'); } catch(e){ return []; } };
-  const writeAccs = a  => { try { localStorage.setItem(LS_ACC, JSON.stringify(a)); } catch(e){} };
-  const readLog   = () => { try { return JSON.parse(localStorage.getItem(LS_TXLOG)||'{}'); } catch(e){ return {}; } };
-  const writeLog  = l  => { try { localStorage.setItem(LS_TXLOG, JSON.stringify(l)); } catch(e){} };
+  const $     = id => document.getElementById(id);
+  const num   = v  => Number(v) || 0;
+  const r2    = n  => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  const fmt   = n  => num(n).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' ₺';
+  const esc   = s  => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const clone = o  => JSON.parse(JSON.stringify(o));
+  const rd = (k,d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e){ return d; } };
+  const wr = (k,v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } };
+  const readAccs = () => rd(LS_ACC, []),     writeAccs = a => wr(LS_ACC, a);
+  const readLog  = () => rd(LS_TXLOG, {}),   writeLog  = l => wr(LS_TXLOG, l);
 
-  const isCreditCard = acc => !!acc && /credit|kredi|card|kart/i.test((acc.type||'')+' '+(acc.kind||'')+' '+(acc.category||''));
-  const findLimitField = acc => { for(const k of ['creditLimit','limit','krediLimiti','totalLimit','maxLimit']) if(typeof acc[k]==='number') return k; return null; };
-  const findUsedField  = acc => { for(const k of ['usedLimit','kullanilan','kullanim','used','spent','harcanan','borc','debt']) if(typeof acc[k]==='number') return k; return null; };
-  const findBalField   = acc => { for(const k of ['currentBalance','bakiye','balance','amount','tutar','mevcut']) if(typeof acc[k]==='number') return k; return null; };
+  const isCC      = a => !!a && a.type === 'credit_card';
+  const activeAccs= () => readAccs().filter(a => a.isActive !== false);
+  const getBal    = a => !a ? 0 : (isCC(a) ? Math.max(0, num(a.creditLimit) - num(a.usedLimit)) : num(a.currentBalance));
+  // ÖNEMLİ: "const state" window'a bağlı değil — ama başka <script>'ten çıplak isimle erişilir
+  const getState  = () => { try { return (typeof state !== 'undefined') ? state : null; } catch(e){ return null; } };
+  const toast     = m => { try { if (typeof showToast === 'function') showToast(m); else Swal.fire({toast:true,position:'top',timer:2600,showConfirmButton:false,title:m}); } catch(e){} };
+  const blockSwal = m => Swal.fire({ icon:'warning', title:'İşlem yapılamadı', html:`<div style="text-align:left;font-size:13.5px;line-height:1.6;">${esc(m)}</div>`, confirmButtonText:'Tamam', confirmButtonColor:'#0F2A5C', width:Math.min(420, window.innerWidth-24) });
+  const blocked   = m => { const e = new Error(m); e.__txBlocked = true; return e; };
 
-  const getBal = acc => {
-    if(!acc) return 0;
-    if(isCreditCard(acc)){
-      const lk=findLimitField(acc), uk=findUsedField(acc);
-      if(lk) return (Number(acc[lk])||0) - (uk ? (Number(acc[uk])||0) : 0);
+  /* ── plan(): hesapları DEĞİŞTİRMEDEN işlemin sonucunu hesaplar ──
+     o = { tip:'gider'|'gelir'|'transfer', accountId, toAccountId?, amount }
+     dönüş: { ok:true, changes:[{id,field,delta}] }  veya  { ok:false, msg } */
+  function plan(accs, o){
+    const amt = r2(num(o.amount));
+    if (!(amt > 0)) return { ok:false, msg:'Tutar 0’dan büyük olmalı.' };
+    const A = accs.find(a => a.id === o.accountId);
+    if (!A) return { ok:false, msg:'Hesap bulunamadı.' };
+    if (A.isActive === false) return { ok:false, msg:`“${A.name}” pasif bir hesap.` };
+    const ch = [];
+
+    const spend = a => {                              // para çıkışı / harcama
+      if (isCC(a)) {
+        const lim = num(a.creditLimit), used = num(a.usedLimit), free = r2(lim - used);
+        if (lim <= 0) return `“${a.name}” kartında limit tanımlı değil. Hesaplar → karta dokun → Düzenle → Kredi Limiti gir.`;
+        if (amt > free + 0.001) return `“${a.name}” limiti yetersiz. Kalan limit: ${fmt(free)} · İşlem: ${fmt(amt)}.`;
+        ch.push({ id:a.id, field:'usedLimit', delta:amt });
+      } else {
+        const bal = num(a.currentBalance);
+        if (amt > bal + 0.001) return `“${a.name}” bakiyesi yetersiz. Bakiye: ${fmt(bal)} · İşlem: ${fmt(amt)}.`;
+        ch.push({ id:a.id, field:'currentBalance', delta:-amt });
+      }
+      return null;
+    };
+    const receive = a => {                            // para girişi / borç ödenmesi
+      if (isCC(a)) {
+        const used = num(a.usedLimit);
+        if (amt > used + 0.001) return `“${a.name}” kartının borcu ${fmt(used)}. ${fmt(amt)} yatırılamaz (en fazla ${fmt(used)}).`;
+        ch.push({ id:a.id, field:'usedLimit', delta:-amt });
+      } else {
+        ch.push({ id:a.id, field:'currentBalance', delta:amt });
+      }
+      return null;
+    };
+
+    let err = null;
+    if (o.tip === 'gelir') {
+      err = receive(A);
+    } else if (o.toAccountId || o.tip === 'transfer') {
+      const B = accs.find(a => a.id === o.toAccountId);
+      if (!B)                               err = 'Hedef hesap bulunamadı.';
+      else if (B.id === A.id)               err = 'Aynı hesaba aktarım yapılamaz.';
+      else if (B.isActive === false)        err = `“${B.name}” pasif bir hesap.`;
+      else if (o.tip === 'gider' && isCC(A))err = 'Kredi kartı borcu başka bir kredi kartıyla ödenemez. Ödeyen hesap olarak banka/nakit seç.';
+      else if (o.tip === 'gider' && !isCC(B)) err = 'Ödenecek hesap bir kredi kartı olmalı.';
+      else err = spend(A) || receive(B);
+    } else {
+      err = spend(A);
     }
-    const bk=findBalField(acc);
-    return bk ? (Number(acc[bk])||0) : 0;
-  };
+    return err ? { ok:false, msg:err } : { ok:true, changes:ch, amount:amt };
+  }
 
-  const applyEffect = (acc, amount, tip) => {
-    if(!acc || !amount) return { before:0, after:0, field:null, mode:'none' };
-    const delta = (tip==='gelir'?+1:-1) * Number(amount);
-    if(isCreditCard(acc)){
-      const lk = findLimitField(acc);
-      let uk = findUsedField(acc);
-      if(!uk && lk){ acc.usedLimit = 0; uk = 'usedLimit'; }
-      if(uk){
-        const before = Number(acc[uk])||0;
-        const after = Math.max(0, before - delta);
-        acc[uk] = after;
-        return { before, after, field: uk, mode: 'credit' };
+  function applyChanges(accs, changes){
+    changes.forEach(c => {
+      const a = accs.find(x => x.id === c.id); if (!a) return;
+      a[c.field] = r2(num(a[c.field]) + c.delta);
+      if (c.field === 'usedLimit' && a.usedLimit < 0) a.usedLimit = 0;
+    });
+  }
+  const undoChanges = (accs, changes) => applyChanges(accs, changes.map(c => ({ id:c.id, field:c.field, delta:-c.delta })));
+
+  // Hesap listesinde kural ihlali var mı? (eksi bakiye / limit aşımı)
+  function violation(accs, ids){
+    for (const id of ids) {
+      const a = accs.find(x => x.id === id); if (!a) continue;
+      if (isCC(a)) {
+        const lim = num(a.creditLimit), used = num(a.usedLimit);
+        if (lim > 0 && used > lim + 0.001) return `“${a.name}” kart limiti aşılır (kullanılan ${fmt(used)} / limit ${fmt(lim)}).`;
+      } else if (num(a.currentBalance) < -0.001) {
+        return `“${a.name}” bakiyesi eksiye düşer (${fmt(a.currentBalance)}).`;
       }
     }
-    let bk = findBalField(acc);
-    if(!bk){ acc.currentBalance = 0; bk = 'currentBalance'; }
-    const before = Number(acc[bk])||0;
-    acc[bk] = before + delta;
-    return { before, after: acc[bk], field: bk, mode: 'bank' };
-  };
-
-  const getAppState = () => {
-    try { return window.state || window.App?.state || window.App?._state || null; } catch(e){ return null; }
-  };
-
-  const syncMirrors = (id, acc) => {
-    try {
-      [window.App, window.CRUD, window.AccountsBridge].filter(Boolean).forEach(t => {
-        ['accounts','hesaplar','_accounts','hesapList','accs'].forEach(key => {
-          if(Array.isArray(t[key])){
-            const m = t[key].find(a => a && a.id === id);
-            if(m) ['creditLimit','usedLimit','currentBalance','kalanLimit','bakiye','balance'].forEach(f => {
-              if(typeof acc[f] === 'number') m[f] = acc[f];
-            });
-          }
-        });
-      });
-    } catch(e){}
-  };
-
-  const syncBankPanelDOM = () => {
-    const accs = readAccs(), idSet = new Set(accs.map(a=>a.id));
-    let updated = 0;
-    document.querySelectorAll('[data-account-id],[data-acc-id],[data-hesap-id],[data-id]').forEach(card => {
-      const id = card.dataset.accountId || card.dataset.accId || card.dataset.hesapId || card.dataset.id;
-      if(!id || !idSet.has(id)) return;
-      const acc = accs.find(a => a.id === id); if(!acc) return;
-      const balStr = getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
-      const els = card.querySelectorAll('.balance,.bakiye,[data-balance],.account-balance,.acc-amount,.hesap-bakiye,.kalan-limit,.kalanLimit');
-      if(els.length) { els.forEach(el => { el.textContent = balStr + ' ₺'; }); updated++; }
-      if(isCreditCard(acc)){
-        const uk = findUsedField(acc), lk = findLimitField(acc);
-        if(uk){ const used = Number(acc[uk])||0; card.querySelectorAll('.used,.kullanilan,.usedLimit,[data-used],.acc-used,.hesap-kullanilan').forEach(el => { el.textContent = used.toLocaleString('tr-TR') + ' ₺'; }); }
-        if(lk){ const lim = Number(acc[lk])||0; card.querySelectorAll('.limit,.credit-limit,.creditLimit,[data-limit],.hesap-limit').forEach(el => { el.textContent = lim.toLocaleString('tr-TR') + ' ₺'; }); }
+    return null;
+  }
+  // %80+ dolu kart / sıfırlanan bakiye uyarıları (engellemez, bilgi verir)
+  function warnsFor(accs, changes){
+    const out = [], seen = new Set();
+    changes.forEach(c => {
+      if (seen.has(c.id)) return; seen.add(c.id);
+      const a = accs.find(x => x.id === c.id); if (!a) return;
+      if (isCC(a)) {
+        const lim = num(a.creditLimit), used = num(a.usedLimit);
+        if (lim > 0 && used / lim >= 0.8 && c.delta > 0) out.push(`💳 “${a.name}” limitinin %${Math.round(used/lim*100)}’i doldu · Kalan ${fmt(lim-used)}`);
+      } else if (num(a.currentBalance) <= 0.001 && c.delta < 0) {
+        out.push(`💰 “${a.name}” bakiyesi sıfırlandı`);
       }
     });
-    console.log(`[TxBridge] 🎨 DOM sync: ${updated} kart güncellendi`);
-  };
-
-  const refreshUI = () => {
-    console.log('[TxBridge] 🔄 UI yenileniyor...');
-    const called = [];
-
-    // 1. AccountsBridge — tüm olası metodlar
-    if (window.AccountsBridge) {
-      const abMethods = Object.keys(window.AccountsBridge).filter(k => typeof window.AccountsBridge[k] === 'function');
-      console.log('  📋 AccountsBridge metodları:', abMethods.join(', ') || '(yok)');
-      ['refresh','reload','render','update','refreshUI','renderAccounts','renderList','loadAccounts','init','load','renderPanel','updateUI']
-        .forEach(fn => {
-          if(typeof window.AccountsBridge[fn]==='function'){
-            try { window.AccountsBridge[fn](); called.push('AccountsBridge.'+fn); }
-            catch(e){ console.warn('  ⚠️ AccountsBridge.'+fn, ':', e.message); }
-          }
-        });
-    }
-
-    // 2. App render metodları
-    ['renderHesaplar','renderAccounts','renderHesapList','reloadHesaplar','renderBank','_renderAccounts','renderBankPanel','renderHesapPage','renderHesapPanel']
-      .forEach(n => { if(typeof App[n]==='function'){ try{ App[n](); called.push('App.'+n); }catch(e){} } });
-
-    // 3. Aktif sayfa hesaplar ise loadPage
-    if (['hesaplar','bank','hesap'].includes(App.currentPage)){
-      if (typeof App.loadPage === 'function'){
-        try { App.loadPage(App.currentPage); called.push('App.loadPage('+App.currentPage+')'); } catch(e){}
-      }
-    }
-
-    // 4. CustomEvent
-    ['accounts:updated','accounts:changed','balance:updated','tx:applied','bank:refresh']
-      .forEach(evt => { try{ window.dispatchEvent(new CustomEvent(evt,{detail:{ts:Date.now()}})); }catch(e){} });
-
-    // 5. DOM sync (gecikmeli)
-    setTimeout(syncBankPanelDOM, 100);
-    setTimeout(syncBankPanelDOM, 400);
-
-    console.log('[TxBridge] 🔄 Yenilendi:', called.length ? called.join(', ') : 'sadece DOM sync');
-  };
-
-  const applyTx = (txId, accountId, amount, tip) => {
-    if(!accountId || !amount) return null;
-    const accs = readAccs();
-    const acc = accs.find(a => a.id === accountId);
-    if(!acc){ console.warn('[TxBridge] Hesap yok:', accountId); return null; }
-    const r = applyEffect(acc, amount, tip);
-    writeAccs(accs);
-    syncMirrors(accountId, acc);
+    return out;
+  }
+  const entryChanges = e => e.changes || (e.field ? [{ id:e.accountId, field:e.field, delta:r2(num(e.after) - num(e.before)) }] : []); // v3.4 kayıtları ile uyum
+  const entryOpts    = e => ({ tip:e.tip, accountId:e.accountId, toAccountId:e.toAccountId || '', amount:e.amount });
+    /* ═════════ BLOK 2 · UYGULA / GERİ AL / DÜZENLE ═════════ */
+  function applyTx(txId, o){
+    const accs = readAccs(), p = plan(accs, o);
+    if (!p.ok) return p;
+    applyChanges(accs, p.changes); writeAccs(accs);
     const log = readLog();
-    log[txId] = { accountId, amount, tip, effect: r.after-r.before, mode: r.mode, field: r.field, before: r.before, after: r.after, ts: Date.now() };
+    log[txId] = { tip:o.tip, amount:p.amount, accountId:o.accountId, toAccountId:o.toAccountId || '', changes:p.changes, ts:Date.now() };
     writeLog(log);
     refreshUI();
-    console.log(`[TxBridge] 💾 ${acc.name} [${r.mode}] ${r.field}: ${r.before} → ${r.after}`);
-    return r.after - r.before;
-  };
-
-  const revertTx = txId => {
-    const log = readLog(), entry = log[txId];
-    if(!entry) return false;
-    const accs = readAccs();
-    const acc = accs.find(a => a.id === entry.accountId);
-    if(acc && entry.field && typeof acc[entry.field]==='number'){
-      acc[entry.field] = entry.before;
-      writeAccs(accs);
-      syncMirrors(entry.accountId, acc);
-    }
-    delete log[txId]; writeLog(log); refreshUI();
-    return true;
-  };
-
-  const injectSelector = () => {
-    if(document.getElementById('islemHesapGroup')) return;
-    const anchor = document.getElementById('islemMiktarGroup');
-    if(!anchor || !anchor.parentNode) return;
-    const accs = readAccs();
-    const div = document.createElement('div');
-    div.className = 'form-group';
-    div.id = 'islemHesapGroup';
-    if(!accs.length){
-      div.innerHTML = `<div class="alert alert-warning" style="margin:0;padding:10px 12px;font-size:12px;"><i class="fas fa-info-circle"></i><span>Hesap yok — Hesaplar sayfasından ekleyin.</span></div>`;
-    } else {
-      const lastUsed = localStorage.getItem(LS_LAST) || '';
-      div.innerHTML = `<label class="form-label">💳 Hesap <span style="color:var(--text3);font-weight:400;">(opsiyonel)</span></label>
-        <select id="islemHesap" class="form-select" onchange="try{localStorage.setItem('${LS_LAST}',this.value);}catch(e){}">
-          <option value="">— Hesap seçilmedi —</option>
-          ${accs.map(a => {
-            const val = getBal(a).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
-            if(isCreditCard(a)){
-              const lk=findLimitField(a), uk=findUsedField(a);
-              const limit=lk?Number(a[lk]):0, used=uk?Number(a[uk]):0;
-              return `<option value="${a.id}" ${a.id===lastUsed?'selected':''}>💳 ${a.name||'Kart'} · Kalan: ${val} ₺ (Limit: ${limit.toLocaleString('tr-TR')}, Kull: ${used.toLocaleString('tr-TR')})</option>`;
-            }
-            return `<option value="${a.id}" ${a.id===lastUsed?'selected':''}>💰 ${a.name||'Hesap'} · Bakiye: ${val} ₺</option>`;
-          }).join('')}
-        </select>
-        <div id="islemHesapPreview" style="font-size:11px;color:var(--text3);margin-top:6px;padding:8px 10px;background:var(--surface2);border-radius:8px;display:none;"></div>`;
-    }
-    anchor.parentNode.insertBefore(div, anchor);
-    setTimeout(() => {
-      const sel = document.getElementById('islemHesap'), prev = document.getElementById('islemHesapPreview');
-      if(!sel || !prev) return;
-      const update = () => {
-        if(!sel.value){ prev.style.display='none'; return; }
-        const a = readAccs().find(x => x.id === sel.value);
-        if(!a){ prev.style.display='none'; return; }
-        if(isCreditCard(a)){
-          const lk=findLimitField(a), uk=findUsedField(a);
-          const limit=lk?Number(a[lk]):0, used=uk?Number(a[uk]):0;
-          prev.innerHTML = `📊 Kullanılan: <strong>${used.toLocaleString('tr-TR')} ₺</strong> / Limit: ${limit.toLocaleString('tr-TR')} ₺ · <strong style="color:var(--accent);">Kalan: ${(limit-used).toLocaleString('tr-TR')} ₺</strong>`;
-        } else {
-          prev.innerHTML = `💰 Güncel Bakiye: <strong style="color:var(--primary);">${getBal(a).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</strong>`;
-        }
-        prev.style.display = 'block';
-      };
-      sel.addEventListener('change', update);
-      update();
-    }, 30);
-  };
-
-  // ─── WRAPPERS — marker: TxBridge-v34 (force re-wrap) ───
-  if(typeof App.renderIslemler === 'function' && App.renderIslemler.__wrappedBy !== 'TxBridge-v34'){
-    const orig = App.renderIslemler;
-    App.renderIslemler = async function(){ const r = await orig.apply(this, arguments); setTimeout(injectSelector, 0); return r; };
-    App.renderIslemler.__wrappedBy = 'TxBridge-v34';
+    return { ok:true, changes:p.changes, warns:warnsFor(accs, p.changes) };
   }
-  if(typeof App.submitIslem === 'function' && App.submitIslem.__wrappedBy !== 'TxBridge-v34'){
-    const orig = App.submitIslem;
+
+  function revertTx(txId, toTrash){
+    const log = readLog(), e = log[txId]; if (!e) return false;
+    const accs = readAccs();
+    undoChanges(accs, entryChanges(e)); writeAccs(accs);        // DELTA geri alma: sonraki işlemler bozulmaz
+    delete log[txId]; writeLog(log);
+    if (toTrash) { const t = rd(LS_TRASH, {}); t[txId] = { entry:e, ts:Date.now() }; wr(LS_TRASH, t); }
+    refreshUI();
+    return true;
+  }
+
+  // "Sil → Geri Al" sonrası işlem state'e geri dönerse hesap etkisini de geri yükle
+  function reconcileTrash(){
+    const tr = rd(LS_TRASH, {}), ids = Object.keys(tr); if (!ids.length) return;
+    const st = getState(), now = Date.now(); let changed = false;
+    ids.forEach(id => {
+      const t = tr[id];
+      if (now - t.ts > 15*60*1000) { delete tr[id]; changed = true; return; }
+      const exists = st && ((st.gelirler||[]).some(x => String(x.id) === id) || (st.giderler||[]).some(x => String(x.id) === id));
+      if (exists) {
+        delete tr[id]; changed = true;
+        const r = applyTx(id, entryOpts(t.entry));
+        toast(r.ok ? '↩️ Hesap bakiyesi de geri yüklendi' : '⚠️ Hesaba işlenemedi: ' + r.msg);
+      }
+    });
+    if (changed) wr(LS_TRASH, tr);
+  }
+
+  // Düzenleme: eski etkiyi geri al + yeni tutarı uygula (kuralları yeniden denetle)
+  function reapply(accs, entry, newAmt){
+    const sim = clone(accs), oldCh = entryChanges(entry);
+    undoChanges(sim, oldCh);
+    const p = plan(sim, Object.assign(entryOpts(entry), { amount:newAmt }));
+    if (!p.ok) return p;
+    applyChanges(sim, p.changes);
+    const v = violation(sim, [...new Set([...oldCh.map(c => c.id), ...p.changes.map(c => c.id)])]);
+    return v ? { ok:false, msg:v } : { ok:true, accs:sim, changes:p.changes, amount:p.amount };
+  }
+  // Silme ön kontrolü: silince bir hesap eksiye düşer mi / limit aşar mı?
+  function dryRevert(entry){
+    const sim = clone(readAccs()), ch = entryChanges(entry);
+    undoChanges(sim, ch);
+    return violation(sim, [...new Set(ch.map(c => c.id))]);
+  }
+    /* ═════════ BLOK 3 · FORM + ANLIK GÖRSEL GÜNCELLEME ═════════ */
+  const LABEL_HESAP = '💳 Hesap <span style="color:var(--text3);font-weight:400;">(opsiyonel)</span>';
+
+  function readFormAmount(tip, kat){
+    if (tip === 'gider' && (kat === 'Araç Yakıt' || kat === 'Akaryakıt')) {
+      const ft = App._fuelTipCurrent || 'benzin', g = id => parseFloat($(id)?.value) || 0;
+      const b = (ft === 'benzin' || ft === 'her-ikisi') ? g('fuelBenzinLitre') * g('fuelBenzinFiyat') : 0;
+      const l = (ft === 'lpg'    || ft === 'her-ikisi') ? g('fuelLpgLitre')    * g('fuelLpgFiyat')    : 0;
+      return r2(b + l);
+    }
+    return r2(parseFloat($('islemMiktar')?.value) || 0);
+  }
+  function formCtx(){
+    const tip = $('islemTipHidden')?.value || App._islemTip || 'gelir';
+    const kat = $('islemKategori')?.value || '';
+    const toId = (tip === 'gider' && kat === CARD_CAT) ? ($('islemHedefKart')?.value || '') : '';
+    return { tip, kat, accId:$('islemHesap')?.value || '', toId };
+  }
+
+  const accOptions = () => '<option value="">— Hesap seçilmedi —</option>' + activeAccs().map(a =>
+    `<option value="${esc(a.id)}">${isCC(a) ? '💳' : '💰'} ${esc(a.name || 'Hesap')} · ${isCC(a) ? 'Kalan limit: ' : 'Bakiye: '}${fmt(getBal(a))}</option>`).join('');
+  const cardOptions = () => '<option value="">— Kart ödemesi değil (normal gider) —</option>' + activeAccs().filter(isCC).map(a =>
+    `<option value="${esc(a.id)}" ${num(a.usedLimit) <= 0 ? 'disabled' : ''}>💳 ${esc(a.name)} · Borç: ${fmt(a.usedLimit)} / Limit: ${fmt(a.creditLimit)}</option>`).join('');
+
+  function injectSelector(){
+    if ($('islemHesapGroup')) return;
+    const anchor = $('islemMiktarGroup'); if (!anchor || !anchor.parentNode) return;
+    const accs = activeAccs();
+    const g = document.createElement('div'); g.className = 'form-group'; g.id = 'islemHesapGroup';
+    if (!accs.length) {
+      g.innerHTML = `<div class="alert alert-warning" style="margin:0;padding:10px 12px;font-size:12px;"><i class="fas fa-info-circle"></i><span>Hesap yok — Hesaplar panelinden ekleyin.</span></div>`;
+      anchor.parentNode.insertBefore(g, anchor); return;
+    }
+    g.innerHTML = `<label class="form-label" id="islemHesapLabel">${LABEL_HESAP}</label>
+      <select id="islemHesap" class="form-select">${accOptions()}</select>
+      <div id="islemHesapPreview" style="font-size:11.5px;color:var(--text3);margin-top:6px;padding:8px 10px;background:var(--surface2);border-radius:8px;display:none;line-height:1.5;"></div>`;
+    const h = document.createElement('div'); h.className = 'form-group'; h.id = 'islemHedefGroup'; h.style.display = 'none';
+    h.innerHTML = `<label class="form-label">🎯 Ödenecek Kredi Kartı</label><select id="islemHedefKart" class="form-select">${cardOptions()}</select>`;
+    anchor.parentNode.insertBefore(g, anchor); anchor.parentNode.insertBefore(h, anchor);
+
+    const sel = $('islemHesap'), last = localStorage.getItem(LS_LAST);
+    if (last && [...sel.options].some(o => o.value === last)) sel.value = last;
+    sel.addEventListener('change', e => { try { localStorage.setItem(LS_LAST, e.target.value); } catch(_){} updatePreview(); });
+    $('islemHedefKart').addEventListener('change', updatePreview);
+    $('islemMiktar')?.addEventListener('input', updatePreview);
+    syncTargetVisibility(); updatePreview();
+  }
+
+  function syncTargetVisibility(){
+    const g = $('islemHedefGroup'); if (!g) return;
+    const { tip, kat } = formCtx();
+    const on = tip === 'gider' && kat === CARD_CAT && activeAccs().some(isCC);
+    g.style.display = on ? '' : 'none';
+    if (!on && $('islemHedefKart')) $('islemHedefKart').value = '';
+    const lab = $('islemHesapLabel'); if (lab) lab.innerHTML = on ? '💳 Ödeyen Hesap' : LABEL_HESAP;
+  }
+
+  function updatePreview(){
+    const sel = $('islemHesap'), prev = $('islemHesapPreview'); if (!sel || !prev) return;
+    const accs = readAccs(), a = accs.find(x => x.id === sel.value);
+    if (!a) { prev.style.display = 'none'; return; }
+    const { tip, kat, toId } = formCtx();
+    let html = isCC(a)
+      ? `📊 Kullanılan <b>${fmt(a.usedLimit)}</b> / Limit ${fmt(a.creditLimit)} · Kalan <b style="color:var(--accent);">${fmt(getBal(a))}</b>`
+      : `💰 Güncel Bakiye <b style="color:var(--primary);">${fmt(a.currentBalance)}</b>`;
+    const amt = readFormAmount(tip, kat);
+    if (amt > 0) {
+      const p = plan(accs, { tip, accountId:a.id, toAccountId:toId, amount:amt });
+      if (!p.ok) html += `<div style="color:var(--danger);font-weight:700;margin-top:4px;">⛔ ${esc(p.msg)}</div>`;
+      else {
+        const sim = clone(accs); applyChanges(sim, p.changes);
+        html += `<div style="margin-top:4px;">➜ İşlem sonrası ${isCC(a) ? 'kalan limit' : 'bakiye'}: <b>${fmt(getBal(sim.find(x => x.id === a.id)))}</b>`;
+        if (toId) html += ` · Kart borcu: <b>${fmt(sim.find(x => x.id === toId)?.usedLimit)}</b>`;
+        html += '</div>';
+      }
+    }
+    prev.innerHTML = html; prev.style.display = 'block';
+  }
+
+  // Seçenekleri ve önizlemeyi depodaki GÜNCEL veriyle yeniler (seçimi korur)
+  function updateSelector(){
+    if (!$('islemMiktarGroup')) return;
+    if ($('islemHesapGroup') && !$('islemHesap') && activeAccs().length) { $('islemHesapGroup').remove(); $('islemHedefGroup')?.remove(); }
+    if (!$('islemHesapGroup')) { injectSelector(); return; }
+    [['islemHesap', accOptions], ['islemHedefKart', cardOptions]].forEach(([id, build]) => {
+      const el = $(id); if (!el) return;
+      const keep = el.value; el.innerHTML = build();
+      if (keep && [...el.options].some(o => o.value === keep && !o.disabled)) el.value = keep;
+    });
+    syncTargetVisibility(); updatePreview();
+  }
+
+  let lastHealth = '';
+  function healthCheck(){
+    const issues = [];
+    readAccs().forEach(a => { if (a.isActive === false) return; const v = violation([a], [a.id]); if (v) issues.push(v); });
+    const sig = issues.join('|');
+    if (sig && sig !== lastHealth) toast('⚠️ ' + issues[0] + (issues.length > 1 ? ` (+${issues.length-1} uyarı daha)` : ''));
+    lastHealth = sig;
+  }
+  const liveSync = () => { updateSelector(); healthCheck(); };
+
+  let inRefresh = false;
+  function refreshUI(){
+    if (inRefresh) return; inRefresh = true;
+    try {
+      const A = window.Accounts;
+      if (A && A.ui && typeof A.ui.refresh === 'function') A.ui.refresh();   // Hesaplar panelindeki kartlar ANINDA yeniden çizilir
+      liveSync();
+      ['accounts:updated','balance:updated','tx:applied'].forEach(n => { try { window.dispatchEvent(new CustomEvent(n, { detail:{ ts:Date.now() } })); } catch(e){} });
+    } finally { inRefresh = false; }
+  }
+    /* ═════════ BLOK 4 · WRAPPER'LAR (App / CRUD / Accounts) ═════════ */
+  let pending = null;   // submitIslem → CRUD.islemEkle arasında hesap bilgisini taşır
+
+  // 4a — Form render olunca seçiciyi ekle
+  if (typeof App.renderIslemler === 'function' && App.renderIslemler.__wrappedBy !== MARK) {
+    const o = App.renderIslemler;
+    App.renderIslemler = async function(){ const r = await o.apply(this, arguments); setTimeout(injectSelector, 0); return r; };
+    App.renderIslemler.__wrappedBy = MARK;
+  }
+  // 4b — Kategori/Tip değişince kart-hedef alanı + önizleme
+  ['onKategoriChange', '_updateFuelPreview'].forEach(name => {
+    if (typeof App[name] === 'function' && App[name].__wrappedBy !== MARK) {
+      const o = App[name];
+      App[name] = function(){ const r = o.apply(this, arguments); try { syncTargetVisibility(); updatePreview(); } catch(e){} return r; };
+      App[name].__wrappedBy = MARK;
+    }
+  });
+  // 4c — Kaydet: ÖNCE doğrula (engelle), sonra CRUD'a hesap bilgisini taşı
+  if (typeof App.submitIslem === 'function' && App.submitIslem.__wrappedBy !== MARK) {
+    const o = App.submitIslem;
     App.submitIslem = async function(){
-      const sel = document.getElementById('islemHesap');
-      const accId = sel ? sel.value : '';
-      const tip = (document.getElementById('islemTipHidden')?.value) || App._islemTip || 'gelir';
-      const capturedAmount = parseFloat(document.getElementById('islemMiktar')?.value) || 0;
-      const st = getAppState();
-      let before = [];
-      try { before = (tip==='gelir'?(st?.gelirler||[]):(st?.giderler||[])).map(x=>x.id); } catch(e){}
-      const beforeSet = new Set(before);
-      const result = await orig.apply(this, arguments);
-      if(accId){
-        let newTx = null;
-        try { const st2 = getAppState(); const list = tip==='gelir'?(st2?.gelirler||[]):(st2?.giderler||[]); newTx = list.find(x => !beforeSet.has(x.id)); } catch(e){}
-        const amount = newTx ? Number(newTx.miktar) : capturedAmount;
-        const txId = newTx ? newTx.id : ('acc_tx_'+Date.now()+'_'+Math.random().toString(36).slice(2,8));
-        if(amount > 0){
-          const eff = applyTx(txId, accId, amount, tip);
-          if(eff !== null){
-            const acc = readAccs().find(a => a.id === accId);
-            console.log(`[TxBridge] ✅ ${tip} ${amount} ₺ → ${acc?.name} | yeni: ${getBal(acc)} ₺`);
-          }
+      const c = formCtx();
+      if (c.toId && !c.accId) { blockSwal('Kartı hangi hesaptan ödüyorsun? “Ödeyen Hesap” seç.'); return; }
+      if (c.accId) {
+        const amt = readFormAmount(c.tip, c.kat);
+        if (amt > 0) {
+          const p = plan(readAccs(), { tip:c.tip, accountId:c.accId, toAccountId:c.toId, amount:amt });
+          if (!p.ok) { blockSwal(p.msg); return; }        // kayıt YAPILMAZ, form dolu kalır
         }
       }
-      return result;
+      pending = c.accId ? { accId:c.accId, toId:c.toId, tip:c.tip } : null;
+      try { return await o.apply(this, arguments); }
+      finally { pending = null; setTimeout(updatePreview, 50); }
     };
-    App.submitIslem.__wrappedBy = 'TxBridge-v34';
+    App.submitIslem.__wrappedBy = MARK;
   }
-  if(typeof App.deleteIslem === 'function' && App.deleteIslem.__wrappedBy !== 'TxBridge-v34'){
-    const orig = App.deleteIslem;
+  // 4d — Silmeden önce: silince eksiye düşer mi?
+  if (typeof App.deleteIslem === 'function' && App.deleteIslem.__wrappedBy !== MARK) {
+    const o = App.deleteIslem;
     App.deleteIslem = async function(id){
-      const r = await orig.apply(this, arguments);
-      if(revertTx(id)) console.log(`[TxBridge] ♻️ İşlem ${id} silindi → geri alındı`);
-      return r;
+      const e = readLog()[id];
+      if (e) { const v = dryRevert(e); if (v) { blockSwal('Bu işlem silinirse: ' + v + ' Önce hesabı düzeltin.'); return; } }
+      return o.apply(this, arguments);
     };
-    App.deleteIslem.__wrappedBy = 'TxBridge-v34';
+    App.deleteIslem.__wrappedBy = MARK;
   }
-  if(typeof App.showTransactionDetail === 'function' && App.showTransactionDetail.__wrappedBy !== 'TxBridge-v34'){
-    const orig = App.showTransactionDetail;
-    App.showTransactionDetail = async function(id, tip){
-      const r = await orig.apply(this, arguments);
+  // 4e — Düzenle: CRUD.islemGuncelle engellerse sessizce çık
+  if (typeof App.editIslem === 'function' && App.editIslem.__wrappedBy !== MARK) {
+    const o = App.editIslem;
+    App.editIslem = async function(){ try { return await o.apply(this, arguments); } catch(e){ if (e && e.__txBlocked) return; throw e; } };
+    App.editIslem.__wrappedBy = MARK;
+  }
+  // 4f — Liste yenilenince (Geri Al dahil) çöp kutusunu uzlaştır
+  if (typeof App.renderIslemList === 'function' && App.renderIslemList.__wrappedBy !== MARK) {
+    const o = App.renderIslemList;
+    App.renderIslemList = async function(){ const r = await o.apply(this, arguments); try { reconcileTrash(); } catch(e){} return r; };
+    App.renderIslemList.__wrappedBy = MARK;
+  }
+  // 4g — İşlem detayı: hesap bilgisi kartı
+  if (typeof App.showTransactionDetail === 'function' && App.showTransactionDetail.__wrappedBy !== MARK) {
+    const o = App.showTransactionDetail;
+    App.showTransactionDetail = async function(id){
+      const r = await o.apply(this, arguments);
       setTimeout(() => {
-        let entry = readLog()[id];
-        if(!entry){
-          const st = getAppState();
-          const tx = st ? ((st.gelirler||[]).find(x=>x.id==id) || (st.giderler||[]).find(x=>x.id==id)) : null;
-          if(tx){ const matches = Object.entries(readLog()).filter(([k,e]) => e.amount == tx.miktar && e.tip == tip); if(matches.length) entry = matches[matches.length-1][1]; }
-        }
-        if(!entry) return;
-        const popup = document.querySelector('.swal2-popup'); if(!popup) return;
-        const html = popup.querySelector('.swal2-html-container');
-        if(!html || html.querySelector('.tx-account-info')) return;
-        const acc = readAccs().find(a => a.id === entry.accountId); if(!acc) return;
-        const balStr = getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
-        let metaInfo;
-        if(isCreditCard(acc)){
-          const lk=findLimitField(acc), uk=findUsedField(acc);
-          metaInfo = `Kullanılan: ${(uk?Number(acc[uk]):0).toLocaleString('tr-TR')} ₺ / Limit: ${(lk?Number(acc[lk]):0).toLocaleString('tr-TR')} ₺ · Kalan: ${balStr} ₺`;
-        } else {
-          metaInfo = `Bakiye: ${balStr} ₺`;
-        }
-        const icon = isCreditCard(acc) ? '💳' : '💰';
-        const card = document.createElement('div');
-        card.className = 'tx-account-info';
-        card.style.cssText = 'margin:0 0 12px;padding:11px 13px;background:var(--primary-light);border-radius:10px;border:1.5px solid var(--primary);display:flex;align-items:center;gap:10px;';
-        card.innerHTML = `<div style="font-size:20px;">${icon}</div><div style="flex:1;min-width:0;"><div style="font-size:10px;color:var(--primary);font-weight:700;text-transform:uppercase;">Bu işlemin hesabı</div><div style="font-weight:800;font-size:13.5px;color:var(--primary);">${acc.name||'İsimsiz'}</div><div style="font-size:10.5px;color:var(--text3);margin-top:2px;">${metaInfo}</div></div>`;
+        const e = readLog()[id]; if (!e) return;
+        const html = document.querySelector('.swal2-popup .swal2-html-container');
+        if (!html || html.querySelector('.tx-account-info')) return;
+        const accs = readAccs(), A = accs.find(a => a.id === e.accountId), B = accs.find(a => a.id === e.toAccountId);
+        if (!A) return;
+        const meta = a => isCC(a) ? `Kullanılan ${fmt(a.usedLimit)} / Limit ${fmt(a.creditLimit)} · Kalan ${fmt(getBal(a))}` : `Bakiye ${fmt(a.currentBalance)}`;
+        const card = document.createElement('div'); card.className = 'tx-account-info';
+        card.style.cssText = 'margin:0 0 12px;padding:11px 13px;background:var(--primary-light);border-radius:10px;border:1.5px solid var(--primary);text-align:left;';
+        card.innerHTML = `<div style="font-size:10px;color:var(--primary);font-weight:700;text-transform:uppercase;">${B ? 'Kart ödemesi' : 'Bu işlemin hesabı'}</div>
+          <div style="font-weight:800;font-size:13.5px;color:var(--primary);">${isCC(A)?'💳':'💰'} ${esc(A.name)}</div><div style="font-size:10.5px;color:var(--text3);margin-top:2px;">${meta(A)}</div>
+          ${B ? `<div style="font-weight:800;font-size:13.5px;color:var(--primary);margin-top:8px;">➜ 💳 ${esc(B.name)}</div><div style="font-size:10.5px;color:var(--text3);margin-top:2px;">${meta(B)}</div>` : ''}`;
         html.insertBefore(card, html.firstChild);
       }, 25);
       return r;
     };
-    App.showTransactionDetail.__wrappedBy = 'TxBridge-v34';
+    App.showTransactionDetail.__wrappedBy = MARK;
   }
-  if(typeof App.editIslem === 'function' && App.editIslem.__wrappedBy !== 'TxBridge-v34'){
-    const orig = App.editIslem;
-    App.editIslem = async function(id){
-      const oldEntry = readLog()[id];
-      const r = await orig.apply(this, arguments);
-      if(!oldEntry) return r;
-      const st = getAppState();
-      const newTx = st ? ((st.gelirler||[]).find(x=>x.id==id) || (st.giderler||[]).find(x=>x.id==id)) : null;
-      if(!newTx) return r;
-      const newTip = st && (st.gelirler||[]).some(x=>x.id==id) ? 'gelir' : 'gider';
-      const accs = readAccs();
-      const acc = accs.find(a => a.id === oldEntry.accountId);
-      if(!acc) return r;
-      if(oldEntry.field && typeof acc[oldEntry.field]==='number') acc[oldEntry.field] = oldEntry.before;
-      const result = applyEffect(acc, Number(newTx.miktar), newTip);
-      writeAccs(accs);
-      syncMirrors(oldEntry.accountId, acc);
-      const log = readLog();
-      log[id] = { accountId: oldEntry.accountId, amount: newTx.miktar, tip: newTip, effect: result.after-result.before, mode: result.mode, field: result.field, before: result.before, after: result.after, ts: Date.now() };
-      writeLog(log);
-      refreshUI();
-      console.log(`[TxBridge] ✏️ Düzenlendi: ${acc.name} ${result.field} ${result.before}→${result.after}`);
+
+  // 4h — CRUD: asıl veri kapısı (id'yi doğrudan buradan alıyoruz)
+  if (CRUD.islemEkle.__wrappedBy !== MARK) {
+    const o = CRUD.islemEkle;
+    CRUD.islemEkle = async function(tip, miktar){
+      const pd = pending; pending = null;
+      const opts = pd ? { tip, accountId:pd.accId, toAccountId:pd.toId, amount:miktar } : null;
+      if (opts) { const p = plan(readAccs(), opts); if (!p.ok) { blockSwal(p.msg); throw blocked(p.msg); } }
+      const item = await o.apply(this, arguments);
+      if (opts && item) {
+        const r = applyTx(item.id, opts);
+        if (r.ok) r.warns.forEach(toast); else console.warn('[TxBridge] hesaba işlenemedi:', r.msg);
+      }
+      return item;
+    };
+    CRUD.islemEkle.__wrappedBy = MARK;
+  }
+  if (CRUD.islemSil.__wrappedBy !== MARK) {
+    const o = CRUD.islemSil;
+    CRUD.islemSil = async function(id){ const r = await o.apply(this, arguments); revertTx(id, true); return r; };
+    CRUD.islemSil.__wrappedBy = MARK;
+  }
+  if (CRUD.islemGuncelle.__wrappedBy !== MARK) {
+    const o = CRUD.islemGuncelle;
+    CRUD.islemGuncelle = async function(id, tip, upd){
+      const e = readLog()[id];
+      if (!e) return o.apply(this, arguments);
+      const newAmt = (upd && upd.miktar != null && !isNaN(upd.miktar)) ? num(upd.miktar) : e.amount;
+      const pre = reapply(readAccs(), e, newAmt);
+      if (!pre.ok) { blockSwal(pre.msg); throw blocked(pre.msg); }
+      const res = await o.apply(this, arguments);
+      if (res === false) return res;
+      const fin = reapply(readAccs(), e, newAmt);
+      if (fin.ok) {
+        writeAccs(fin.accs);
+        const l = readLog(); l[id] = Object.assign({}, e, { amount:fin.amount, changes:fin.changes, ts:Date.now() }); writeLog(l);
+        refreshUI(); warnsFor(fin.accs, fin.changes).forEach(toast);
+      }
+      return res;
+    };
+    CRUD.islemGuncelle.__wrappedBy = MARK;
+  }
+
+  // 4i — Accounts (Hesaplar paneli) DOMContentLoaded'da kurulur → hazır olana kadar bekle
+  function patchAccounts(){
+    const A = window.Accounts;
+    if (!A || !A.ui || typeof A.ui.refresh !== 'function' || typeof A.transfer !== 'function') return false;
+    if (A.__tx35) return true;
+    A.__tx35 = true;
+    const oT = A.transfer;
+    A.transfer = function(fromId, toId, amount){          // Hesaplar → Transfer butonu
+      const p = plan(readAccs(), { tip:'transfer', accountId:fromId, toAccountId:toId, amount });
+      if (!p.ok) { blockSwal(p.msg); return { ok:false, error:p.msg }; }
+      const r = oT.apply(this, arguments);
+      if (r && r.ok) warnsFor(readAccs(), p.changes).forEach(toast);
       return r;
     };
-    App.editIslem.__wrappedBy = 'TxBridge-v34';
+    const oR = A.ui.refresh;                              // panelde limit/bakiye düzenlenince form anında güncellensin
+    A.ui.refresh = function(){ const r = oR.apply(this, arguments); if (!inRefresh) { try { liveSync(); } catch(e){} } return r; };
+    console.log('[TxBridge] 🔗 Accounts bağlandı (transfer + refresh)');
+    return true;
+  }
+  (function wait(n){ if (patchAccounts()) return; if (n > 0) setTimeout(() => wait(n-1), 200); else console.warn('[TxBridge] ⚠️ Accounts bulunamadı'); })(50);
+    /* ═════════ BLOK 5 · API + inspect() + test() ═════════ */
+  function inspect(showUI){
+    const accs = readAccs(), log = readLog(), st = getState(), rep = { sorun:[], bilgi:[] };
+    const fmtTL = n => '\u20BA' + (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits:2 });
+    console.log('%c═══ TXBRIDGE v3.5 INSPECT ═══', 'color:#0F2A5C;font-weight:bold;font-size:14px');
+    console.table(accs.map(a => ({ ad:a.name, tur:a.type, aktif:a.isActive !== false, bakiye:isCC(a) ? '-' : a.currentBalance, limit:isCC(a) ? a.creditLimit : '-', kullanilan:isCC(a) ? a.usedLimit : '-', kalan:getBal(a) })));
+    // 1) state erişimi
+    if (!st) rep.sorun.push('state okunamıyor (işlem id eşleşmesi çalışmaz)'); else rep.bilgi.push(`state OK · ${st.gelirler.length} gelir / ${st.giderler.length} gider`);
+    // 2) kural ihlalleri
+    const v = violation(accs.filter(a => a.isActive !== false), accs.map(a => a.id)); if (v) rep.sorun.push(v);
+    // 3) DOM ↔ depo karşılaştırması (Hesaplar paneli)
+    const cards = [...document.querySelectorAll('#accGrid .acc-card')];
+    if (!cards.length && accs.length) rep.sorun.push('Panel kartları DOM’da yok (Hesaplar paneli çizilmemiş)');
+    accs.forEach(a => {
+      const el = cards.find(c => (c.querySelector('.acc-card-name')?.textContent || '').trim().startsWith(a.name)); if (!el) return;
+      const shown = (el.querySelector('.acc-card-balance-val')?.textContent || '').replace(/\s/g, '');
+      const want  = fmtTL(Math.abs(isCC(a) ? num(a.usedLimit) : num(a.currentBalance))).replace(/\s/g, '');
+      if (shown !== want) rep.sorun.push(`DOM uyuşmuyor: “${a.name}” ekranda ${shown}, depoda ${want}`);
+    });
+    // 4) log ↔ state
+    const inState = id => st && ((st.gelirler||[]).some(x => String(x.id) === id) || (st.giderler||[]).some(x => String(x.id) === id) || Object.values(st.archives||{}).some(ar => [...(ar.gelirler||[]), ...(ar.giderler||[])].some(x => String(x.id) === id)));
+    const orphan = Object.keys(log).filter(id => !inState(id));
+    if (orphan.length) rep.sorun.push(`${orphan.length} yetim işlem kaydı (işlem silinmiş ama hesap etkisi duruyor): ${orphan.slice(0,3).join(', ')}`);
+    rep.bilgi.push(`${Object.keys(log).length} hesaba bağlı işlem · çöp kutusu: ${Object.keys(rd(LS_TRASH, {})).length}`);
+    // 5) wrapper işaretleri
+    rep.wrappers = { submit:App.submitIslem?.__wrappedBy, delete:App.deleteIslem?.__wrappedBy, edit:App.editIslem?.__wrappedBy, list:App.renderIslemList?.__wrappedBy, crudEkle:CRUD.islemEkle?.__wrappedBy, crudSil:CRUD.islemSil?.__wrappedBy, crudGuncelle:CRUD.islemGuncelle?.__wrappedBy, accounts:!!window.Accounts?.__tx35 };
+    Object.entries(rep.wrappers).forEach(([k, val]) => { if (!val) rep.sorun.push(`wrapper kurulmamış: ${k}`); });
+    rep.selector = !!$('islemHesap'); rep.sayfa = App.currentPage;
+    console.log(rep.sorun.length ? '%c❌ ' + rep.sorun.length + ' SORUN' : '%c✅ SORUN YOK', rep.sorun.length ? 'color:#B91C1C;font-weight:bold' : 'color:#047857;font-weight:bold');
+    rep.sorun.forEach(s => console.warn(' •', s)); rep.bilgi.forEach(s => console.log(' ℹ️', s)); console.log('wrappers:', rep.wrappers);
+    if (showUI) Swal.fire({ icon:rep.sorun.length ? 'warning' : 'success', title:rep.sorun.length ? `${rep.sorun.length} sorun` : 'Sorun yok', width:Math.min(520, window.innerWidth-24), confirmButtonText:'Kapat',
+      html:`<div style="text-align:left;font-size:12.5px;line-height:1.7;">${rep.sorun.map(s => `<div style="color:#B91C1C;">• ${esc(s)}</div>`).join('')}${rep.bilgi.map(s => `<div style="color:#475569;">ℹ️ ${esc(s)}</div>`).join('')}<div style="margin-top:6px;color:#475569;">Sayfa: ${esc(rep.sayfa)} · seçici: ${rep.selector ? 'var' : 'yok'}</div></div>` });
+    return rep;
+  }
+
+  // test(): gerçek verilere DOKUNMAZ — bellekte sahte hesaplarla kuralları sınar
+  function test(showUI){
+    const T = { pass:0, fail:0, rows:[] };
+    const ok = (c, m) => { c ? T.pass++ : T.fail++; T.rows.push((c ? '✅ ' : '❌ ') + m); console[c ? 'log' : 'error']((c ? '✅ ' : '❌ ') + m); };
+    const mk = () => [
+      { id:'b1', name:'A Banka', type:'bank', currentBalance:1000, isActive:true },
+      { id:'b2', name:'B Banka', type:'bank', currentBalance:0, isActive:true },
+      { id:'k1', name:'B Kart',  type:'credit_card', creditLimit:5000, usedLimit:4800, isActive:true },
+      { id:'k0', name:'Limitsiz', type:'credit_card', creditLimit:0, usedLimit:0, isActive:true }
+    ];
+    let a = mk(), p;
+    p = plan(a, { tip:'gider', accountId:'b1', amount:1500 }); ok(!p.ok, 'Bakiyeden fazla gider ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'b1', amount:400 });  ok(p.ok, 'Bakiye içinde gider geçer'); applyChanges(a, p.changes); ok(a[0].currentBalance === 600, 'Gider sonrası bakiye 600');
+    p = plan(a, { tip:'gider', accountId:'k1', amount:300 });  ok(!p.ok, 'Kart limitini aşan harcama ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'k1', amount:200 });  ok(p.ok, 'Kalan limit kadar harcama geçer'); applyChanges(a, p.changes); ok(a[2].usedLimit === 5000, 'Kart limiti tam doldu');
+    p = plan(a, { tip:'gider', accountId:'k0', amount:1 });    ok(!p.ok, 'Limit tanımsız kart ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'b1', toAccountId:'k1', amount:700 }); ok(!p.ok, 'Ödeyen hesapta yetmeyen kart ödemesi ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'b1', toAccountId:'k1', amount:500 }); ok(p.ok, 'A banka → B kart ödemesi geçer'); applyChanges(a, p.changes);
+    ok(a[0].currentBalance === 100 && a[2].usedLimit === 4500, 'Ödeyenden düştü (100), karta işlendi (borç 4500)');
+    p = plan(a, { tip:'gider', accountId:'b1', toAccountId:'k1', amount:50 });  ok(p.ok, 'Kısmi kart ödemesi geçer');
+    p = plan(a, { tip:'gider', accountId:'b1', toAccountId:'b2', amount:10 });  ok(!p.ok, 'Gider ile banka→banka kart-dışı hedef ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'k1', toAccountId:'k0', amount:10 });  ok(!p.ok, 'Kart ile kart ödenemez');
+    p = plan(a, { tip:'gelir', accountId:'k1', amount:9999 }); ok(!p.ok, 'Karta borçtan fazla yatırma ENGELLENDİ');
+    p = plan(a, { tip:'transfer', accountId:'b1', toAccountId:'b2', amount:60 }); ok(p.ok, 'Banka→banka transfer geçer');
+    p = plan(a, { tip:'transfer', accountId:'b1', toAccountId:'b2', amount:101 }); ok(!p.ok, 'Transferde yetersiz bakiye ENGELLENDİ');
+    // delta geri alma: araya giren işlem bozulmamalı
+    a = mk(); const c1 = plan(a, { tip:'gelir', accountId:'b2', amount:100 }).changes; applyChanges(a, c1);
+    const c2 = plan(a, { tip:'gelir', accountId:'b2', amount:50 }).changes;  applyChanges(a, c2);
+    undoChanges(a, c1); ok(a[1].currentBalance === 50, 'Delta geri alma: ilk işlem silinince sonraki (50) bozulmadı');
+    // silme ön kontrolü: gelir silinirse eksiye düşecekse tespit et
+    a = mk(); a[1].currentBalance = 100; ok(!!violation((undoChanges(a, [{ id:'b2', field:'currentBalance', delta:300 }]), a), ['b2']), 'Harcanmış geliri silmek eksi bakiye olarak yakalanır');
+    console.log(`%c${T.pass} PASS | ${T.fail} FAIL`, T.fail ? 'color:#B91C1C;font-weight:bold' : 'color:#047857;font-weight:bold');
+    if (showUI) Swal.fire({ icon:T.fail ? 'warning' : 'success', title:T.fail ? `${T.fail} FAIL` : `✅ ${T.pass} test geçti`, html:`<div style="text-align:left;font-size:12px;line-height:1.6;max-height:50vh;overflow:auto;">${T.rows.map(esc).join('<br>')}</div>`, confirmButtonText:'Tamam' });
+    return T;
+  }
+
+  function showAccountTransactions(accountId){
+    const acc = readAccs().find(a => a.id === accountId);
+    if (!acc) { Swal.fire({ icon:'warning', title:'Hesap bulunamadı', timer:1800, showConfirmButton:false }); return; }
+    const st = getState();
+    const rows = Object.entries(readLog()).filter(([_, e]) => e.accountId === accountId || e.toAccountId === accountId).map(([id, e]) => {
+      const tx = st && ((st.gelirler||[]).find(x => String(x.id) === id) || (st.giderler||[]).find(x => String(x.id) === id));
+      const incoming = e.tip === 'gelir' || e.toAccountId === accountId;
+      return { e, tx, incoming, t:tx ? dayjs(tx.tarih).valueOf() : e.ts };
+    }).sort((x, y) => y.t - x.t);
+    const html = rows.length ? rows.map(({ e, tx, incoming }) => `<div class="tx-item"><div class="tx-icon ${incoming ? 'gelir' : 'gider'}"><i class="fas fa-arrow-${incoming ? 'down' : 'up'}"></i></div><div class="tx-info"><div class="tx-title">${esc(tx?.kategori || 'İşlem')}</div><div class="tx-date">${tx ? dayjs(tx.tarih).format('DD MMM YYYY') : new Date(e.ts).toLocaleDateString('tr-TR')}${tx?.aciklama ? ' · ' + esc(tx.aciklama) : ''}</div></div><div class="tx-amount ${incoming ? 'pos' : 'neg'}">${incoming ? '+' : '−'}${fmt(e.amount)}</div></div>`).join('') : `<div class="empty-state"><i class="fas fa-inbox"></i><p>Henüz hareket yok.</p></div>`;
+    Swal.fire({ title:`${isCC(acc) ? '💳' : '💰'} ${esc(acc.name)}`, html:`<div style="text-align:left;font-size:12px;color:var(--text3);margin-bottom:10px;">${isCC(acc) ? 'Kalan limit' : 'Bakiye'}: <strong style="color:var(--primary);font-size:14px;">${fmt(getBal(acc))}</strong></div><div style="max-height:55vh;overflow-y:auto;">${html}</div>`, width:Math.min(520, window.innerWidth-24), confirmButtonText:'Kapat' });
   }
 
   window.TxBridge = {
-    __version: '3.4',
-    getAccounts: readAccs,
-    getBalance: getBal,
-    getTxAccount: txId => readLog()[txId] || null,
-    applyTx, revertTx, refreshUI, injectSelector,
-    isCreditCard, findUsedField, findLimitField, findBalField,
-
-    showAccountTransactions: function(accountId){
-      const acc = readAccs().find(a => a.id === accountId);
-      if(!acc){ Swal.fire({icon:'warning',title:'Hesap bulunamadı',timer:1800,showConfirmButton:false}); return; }
-      const log = readLog();
-      const st = getAppState();
-      const items = Object.entries(log).filter(([_,e]) => e.accountId === accountId).map(([txId,e]) => {
-        let tx = null;
-        try { if(st) tx = (st.gelirler||[]).find(x=>x.id==txId) || (st.giderler||[]).find(x=>x.id==txId); } catch(err){}
-        return { txId, e, tx };
-      }).sort((a,b) => (a.tx?dayjs(a.tx.tarih).valueOf():a.e.ts) - (b.tx?dayjs(b.tx.tarih).valueOf():b.e.ts));
-      const html = items.length
-        ? items.map(({e,tx}) => `<div class="tx-item"><div class="tx-icon ${e.tip}"><i class="fas fa-${e.tip==='gelir'?'arrow-down':'arrow-up'}"></i></div><div class="tx-info"><div class="tx-title">${UI && UI.escHtml ? UI.escHtml(tx?.kategori||'İşlem') : (tx?.kategori||'İşlem')}</div><div class="tx-date">${tx && dayjs ? dayjs(tx.tarih).format('DD MMM YYYY') : new Date(e.ts).toLocaleDateString('tr-TR')}${tx?.aciklama?' · '+tx.aciklama:''}</div></div><div class="tx-amount ${e.tip==='gelir'?'pos':'neg'}">${e.tip==='gelir'?'+':'−'}${Number(e.amount).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</div></div>`).join('')
-        : `<div class="empty-state"><i class="fas fa-inbox"></i><p>Henüz hareket yok.</p></div>`;
-      Swal.fire({ title: `💳 ${acc.name||'Hesap'}`, html: `<div style="text-align:left;font-size:12px;color:var(--text3);margin-bottom:10px;">${isCreditCard(acc) ? `Kalan Limit:` : `Bakiye:`} <strong style="color:var(--primary);font-size:14px;">${getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</strong></div><div style="max-height:55vh;overflow-y:auto;">${html}</div>`, width: Math.min(520, window.innerWidth-24), confirmButtonText: 'Kapat' });
-    },
-
-    _debug: function(){
-      console.log('═══ TXBRIDGE v3.4 DEBUG ═══');
-      const accs = readAccs();
-      console.log(`📁 Hesaplar (${accs.length}):`);
-      accs.forEach((a,i) => {
-        console.log(`  [${i}] ${a.name||'İsimsiz'} | type=${a.type}`);
-        console.log('      RAW:', JSON.parse(JSON.stringify(a)));
-        console.log(`      isCredit=${isCreditCard(a)} | limit=${findLimitField(a)}(${a[findLimitField(a)]}) | used=${findUsedField(a)}(${a[findUsedField(a)]}) | bal=${findBalField(a)}(${a[findBalField(a)]}) | getBal=${getBal(a)}`);
-      });
-      console.log('📝 TxLog:', readLog());
-      console.log('🎯 selector:', !!document.getElementById('islemHesap'));
-      console.log('📄 currentPage:', App.currentPage);
-      console.log('🔧 Wrapped:', {
-        submit: App.submitIslem?.__wrappedBy, del: App.deleteIslem?.__wrappedBy,
-        edit: App.editIslem?.__wrappedBy, detail: App.showTransactionDetail?.__wrappedBy,
-        render: App.renderIslemler?.__wrappedBy
-      });
-      if (window.AccountsBridge) {
-        console.log('🔗 AccountsBridge metodları:', Object.keys(window.AccountsBridge).filter(k=>typeof window.AccountsBridge[k]==='function'));
-      } else { console.log('🔗 AccountsBridge YOK'); }
-      console.log('═══ END ═══');
-    },
-
-    test: async function(){
-      const T = { pass:0, fail:0, warn:0 };
-      const ok = m => { T.pass++; console.log('%c✅','color:#047857;font-weight:bold', m); };
-      const bad = m => { T.fail++; console.error('%c❌','color:#B91C1C;font-weight:bold', m); };
-      const warn = m => { T.warn++; console.warn('%c⚠️','color:#B45309;font-weight:bold', m); };
-      console.log('%c\n━━━ TXBRIDGE v3.4 TEST ━━━','color:#0F2A5C;font-weight:bold;font-size:14px');
-
-      const accs = readAccs();
-      if(!accs.length){ warn('Hesap yok'); return; }
-      ok(`${accs.length} hesap`);
-      accs.forEach(a => console.log(`   • ${a.name} (${a.type}) → bal=${getBal(a)} | limit=${findLimitField(a)} | used=${findUsedField(a)} | balField=${findBalField(a)}`));
-
-      // Kredi kartı testi
-      const cc = accs.find(a => isCreditCard(a));
-      if(cc){
-        ok(`Kredi kartı: ${cc.name}`);
-        findLimitField(cc) ? ok(`  creditLimit=(${findLimitField(cc)}:${cc[findLimitField(cc)]})`) : bad('  creditLimit YOK');
-        findUsedField(cc) ? ok(`  usedLimit=(${findUsedField(cc)}:${cc[findUsedField(cc)]})`) : bad('  usedLimit YOK');
-        const uk = findUsedField(cc);
-        if (uk){
-          const beforeUsed = Number(cc[uk])||0;
-          const tid = 'TEST_CC_'+Date.now();
-          applyTx(tid, cc.id, 100, 'gider');
-          const afterUsed = Number(readAccs().find(x=>x.id===cc.id)[uk])||0;
-          Math.abs((afterUsed-beforeUsed)-100) < 0.01 ? ok(`  +100 gider → usedLimit ${beforeUsed}→${afterUsed}`) : bad(`  gider math: ${afterUsed-beforeUsed} (beklenen +100)`);
-          revertTx(tid);
-          const restored = Number(readAccs().find(x=>x.id===cc.id)[uk])||0;
-          Math.abs(restored-beforeUsed) < 0.01 ? ok(`  revert → ${restored}`) : bad(`  revert: ${restored}≠${beforeUsed}`);
-        }
-      }
-
-      // Banka testi
-      const bank = accs.find(a => !isCreditCard(a));
-      if(bank){
-        ok(`Banka: ${bank.name}`);
-        const bk = findBalField(bank);
-        bk ? ok(`  balance=(${bk}:${bank[bk]})`) : bad('  balance YOK');
-        if (bk){
-          const beforeBal = Number(bank[bk])||0;
-          const tid = 'TEST_BANK_'+Date.now();
-          applyTx(tid, bank.id, 100, 'gelir');
-          const afterBal = Number(readAccs().find(x=>x.id===bank.id)[bk])||0;
-          Math.abs((afterBal-beforeBal)-100) < 0.01 ? ok(`  +100 gelir → ${bk} ${beforeBal}→${afterBal}`) : bad(`  gelir math: ${afterBal-beforeBal}`);
-          revertTx(tid);
-          const restored = Number(readAccs().find(x=>x.id===bank.id)[bk])||0;
-          Math.abs(restored-beforeBal) < 0.01 ? ok(`  revert → ${restored}`) : bad(`  revert: ${restored}≠${beforeBal}`);
-        }
-      }
-
-      console.log(`%c${T.pass} PASS | ${T.fail} FAIL | ${T.warn} WARN`, T.fail>0?'color:#B91C1C;font-weight:bold':'color:#047857;font-weight:bold');
-      try { Swal.fire({ icon: T.fail===0?'success':'warning', title: T.fail===0?`✅ ${T.pass} PASS`:`⚠️ ${T.fail} FAIL`, html: `<div style="text-align:left;font-size:13px;line-height:1.8;"><div style="color:#047857;font-weight:700;">✅ ${T.pass} PASS</div><div style="color:#B91C1C;font-weight:700;">❌ ${T.fail} FAIL</div><div style="color:#B45309;font-weight:700;">⚠️ ${T.warn} WARN</div></div>`, confirmButtonText: 'Tamam' }); } catch(e){}
-    }
+    __version:'3.5', getAccounts:readAccs, getBalance:getBal, getTxAccount:id => readLog()[id] || null,
+    plan:o => plan(readAccs(), o), applyTx, revertTx, refreshUI, injectSelector, isCreditCard:isCC,
+    showAccountTransactions, inspect, test, _debug:inspect
   };
 
-  if(document.getElementById('islemMiktarGroup')) injectSelector();
-  console.log('[TxBridge] ✅ v3.4 hazır — creditLimit/usedLimit/currentBalance şeması, marker: TxBridge-v34');
+  if ($('islemMiktarGroup')) injectSelector();
+  console.log('[TxBridge] ✅ v3.5 hazır — kontrol için konsolda: TxBridge.inspect()  |  TxBridge.test()');
 })();
 </script>
+  
 </body>
 </html>
