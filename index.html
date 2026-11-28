@@ -7648,16 +7648,19 @@ async renderDashboard() {
     const ayGider  = Number(Calc._toplamGiderTum(ayF)) || 0;
     const ayNet    = ayGelir - ayGider;
 
+    // Alacak / Borç: uygulamanın kendi aktif bakiye hesabı (altın kuru + kısmi ödeme dahil)
     const alacakT  = Number(Calc.aktifBorcAlacak('alacak')) || 0;
     const borcT    = Number(Calc.aktifBorcAlacak('borc'))   || 0;
     const netAV    = alacakT - borcT;
     const baOzet   = Calc.borcAlacakOzet ? Calc.borcAlacakOzet() : { gram: 0, ceyrek: 0 };
 
-    // localStorage -> ebha_accounts verisini gerçek şemaya göre oku
+    // Hesaplar ve Kartlar: ebha_accounts dizisinden güncel aktif kayıtlar
     let ebhaList = [];
     try {
       const parsed = JSON.parse(localStorage.getItem('ebha_accounts') || '[]');
-      ebhaList = Array.isArray(parsed) ? parsed.filter(item => item && item.isActive !== false) : [];
+      ebhaList = Array.isArray(parsed)
+        ? parsed.filter(item => item && item.isActive !== false)
+        : [];
     } catch (_) {
       ebhaList = [];
     }
@@ -7666,15 +7669,14 @@ async renderDashboard() {
     const hesaplarArr = ebhaList.filter(item => item.type !== 'credit_card');
 
     const hesaplarToplam = hesaplarArr.reduce(
-      (s, h) => s + (Number(h.currentBalance ?? h.bakiye ?? h.openingBalance) || 0),
+      (s, h) => s + (Number(h.currentBalance) || 0),
       0
     );
 
-    const kartlarBorc = kartlarArr.reduce((s, k) => {
-      const used = Number(k.usedLimit) || 0;
-      const bal  = Number(k.currentBalance) || 0;
-      return s + Math.max(used, bal);
-    }, 0);
+    const kartlarBorc = kartlarArr.reduce(
+      (s, k) => s + (Number(k.usedLimit) || Number(k.currentBalance) || 0),
+      0
+    );
     const kartlarNet = -kartlarBorc;
 
     // Dönem net bakiyesi: Dönem (gelir - gider) + hesaplar + net alacak/verecek - kart borcu
