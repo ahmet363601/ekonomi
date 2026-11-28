@@ -16949,652 +16949,536 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   }
 })();
 
-/* =========================================================
-   BANKA HESAP MODULU v2.0 — Kartlar · Detay · Ekstre · Borç Öde
-   (Eski "BANKA HESAP MODULU - JavaScript" IIFE bloğunun yerine koy)
-   ========================================================= */
-(function () {
+</script>
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   TX BRIDGE v3.5 — Hesap ↔ İşlem tam entegrasyon
+   ═══════════════════════════════════════════════════════════════ */
+(function(){
   'use strict';
-  function initBank() {
-    if (window.Accounts && window.Accounts.__v === '2.0') return;
+  if (window.TxBridge && window.TxBridge.__version === '3.5') { console.log('[TxBridge] v3.5 kurulu'); return; }
+  if (!window.App || !window.CRUD) { console.error('[TxBridge] ❌ App/CRUD yok'); return; }
+  const MARK = 'TxBridge-v35';
 
-    /* ───────── SABİTLER & YARDIMCILAR ───────── */
-    var KEY = 'ebha_accounts', LEDGER = 'ebha_accounts_ledger', TXLOG = 'ebha_accounts_txlog', PREF = 'ebha_acc_pref';
-    var TYPES = {
-      bank:        { label: 'Banka Hesabı', short: 'Banka',  icon: 'fa-building-columns', color: '#0F2A5C' },
-      credit_card: { label: 'Kredi Kartı',  short: 'Kart',   icon: 'fa-credit-card',      color: '#B45309' },
-      cash:        { label: 'Nakit',        short: 'Nakit',  icon: 'fa-money-bill-wave',  color: '#047857' },
-      wallet:      { label: 'Cüzdan',       short: 'Cüzdan', icon: 'fa-wallet',           color: '#7C3AED' }
-    };
-    var PALETTE = ['#0F2A5C', '#2563EB', '#0891B2', '#047857', '#B45309', '#B91C1C', '#7C3AED', '#DB2777', '#334155'];
-    var MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
-    var PAGE_SIZE = 8;
+  /* ═════════ BLOK 1 · YARDIMCILAR + KURAL MOTORU ═════════ */
+  const LS_ACC='ebha_accounts', LS_TXLOG='ebha_accounts_txlog', LS_TRASH='ebha_accounts_txtrash', LS_LAST='ebha_last_account_id';
+  const CARD_CAT = 'Kredi / Borç Ödemesi';          // kart borcu ödemesi bu kategoride açılır
 
-    var rd = function (k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
-    var wr = function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
-    var num = function (v) { return Number(v) || 0; };
-    var r2 = function (n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; };
-    var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
-    var fmtTL = function (n) { return '\u20BA' + (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }); };
-    var fmt2 = function (n) { return '\u20BA' + (Number(n) || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-    var isCC = function (a) { return !!a && a.type === 'credit_card'; };
-    var getState = function () { try { return (typeof state !== 'undefined') ? state : null; } catch (e) { return null; } };
-    var shade = function (h, p) {
-      h = String(h || '#0F2A5C').replace('#', ''); if (h.length === 3) h = h.replace(/./g, '$&$&');
-      var n = parseInt(h, 16), f = function (v) { return Math.max(0, Math.min(255, Math.round(v * (1 + p)))); };
-      return '#' + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
-    };
-    var grad = function (c) { return 'linear-gradient(135deg,' + shade(c, .18) + ',' + shade(c, -.38) + ')'; };
-    var pref = function () { return Object.assign({ view: 'rail', filter: 'all' }, rd(PREF, {})); };
-    var setPref = function (o) { wr(PREF, Object.assign(pref(), o)); };
+  const $     = id => document.getElementById(id);
+  const num   = v  => Number(v) || 0;
+  const r2    = n  => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  const fmt   = n  => num(n).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' ₺';
+  const esc   = s  => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const clone = o  => JSON.parse(JSON.stringify(o));
+  const rd = (k,d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e){ return d; } };
+  const wr = (k,v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } };
+  const readAccs = () => rd(LS_ACC, []),     writeAccs = a => wr(LS_ACC, a);
+  const readLog  = () => rd(LS_TXLOG, {}),   writeLog  = l => wr(LS_TXLOG, l);
 
-    function daysTo(day) {
-      day = parseInt(day); if (!day) return null;
-      var n = new Date(), today = new Date(n.getFullYear(), n.getMonth(), n.getDate());
-      var mk = function (m) { var d = new Date(n.getFullYear(), m, day); if (d.getMonth() !== ((m % 12) + 12) % 12) d = new Date(n.getFullYear(), m + 1, 0); return d; };
-      var d = mk(n.getMonth()); if (d < today) d = mk(n.getMonth() + 1);
-      return Math.round((d - today) / 864e5);
-    }
-    function dayLabel(ts) {
-      var d = new Date(ts), n = new Date(), t0 = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-      var d0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), diff = Math.round((t0 - d0) / 864e5);
-      if (diff === 0) return 'Bugün'; if (diff === 1) return 'Dün';
-      return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
-    }
-    var timeLabel = function (ts) { var d = new Date(ts); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const isCC      = a => !!a && a.type === 'credit_card';
+  const activeAccs= () => readAccs().filter(a => a.isActive !== false);
+  const getBal    = a => !a ? 0 : (isCC(a) ? Math.max(0, num(a.creditLimit) - num(a.usedLimit)) : num(a.currentBalance));
+  // ÖNEMLİ: "const state" window'a bağlı değil — ama başka <script>'ten çıplak isimle erişilir
+  const getState  = () => { try { return (typeof state !== 'undefined') ? state : null; } catch(e){ return null; } };
+  const toast     = m => { try { if (typeof showToast === 'function') showToast(m); else Swal.fire({toast:true,position:'top',timer:2600,showConfirmButton:false,title:m}); } catch(e){} };
+  const blockSwal = m => Swal.fire({ icon:'warning', title:'İşlem yapılamadı', html:`<div style="text-align:left;font-size:13.5px;line-height:1.6;">${esc(m)}</div>`, confirmButtonText:'Tamam', confirmButtonColor:'#0F2A5C', width:Math.min(420, window.innerWidth-24) });
+  const blocked   = m => { const e = new Error(m); e.__txBlocked = true; return e; };
 
-    /* ───────── ÇEKİRDEK: Accounts ───────── */
-    function getAll() { return rd(KEY, []); }
-    function save(l) { wr(KEY, l); }
-    function getById(id) { return getAll().find(function (a) { return a.id === id; }); }
-    var ledAll = function () { return rd(LEDGER, []); };
-    function ledAdd(arr) { wr(LEDGER, ledAll().concat(arr).slice(-3000)); }
+  /* ── plan(): hesapları DEĞİŞTİRMEDEN işlemin sonucunu hesaplar ──
+     o = { tip:'gider'|'gelir'|'transfer', accountId, toAccountId?, amount }
+     dönüş: { ok:true, changes:[{id,field,delta}] }  veya  { ok:false, msg } */
+  function plan(accs, o){
+    const amt = r2(num(o.amount));
+    if (!(amt > 0)) return { ok:false, msg:'Tutar 0’dan büyük olmalı.' };
+    const A = accs.find(a => a.id === o.accountId);
+    if (!A) return { ok:false, msg:'Hesap bulunamadı.' };
+    if (A.isActive === false) return { ok:false, msg:`“${A.name}” pasif bir hesap.` };
+    const ch = [];
 
-    function create(d) {
-      var list = getAll(), type = d.type || 'bank', t = TYPES[type] || TYPES.bank, now = Date.now();
-      var acc = {
-        id: 'acc_' + now + '_' + Math.random().toString(36).slice(2, 7),
-        name: String(d.name || 'Yeni Hesap').trim(), type: type, icon: d.icon || t.icon, color: d.color || t.color,
-        openingBalance: type === 'credit_card' ? 0 : (parseFloat(d.openingBalance) || 0),
-        currentBalance: type === 'credit_card' ? 0 : (parseFloat(d.openingBalance) || 0),
-        creditLimit: parseFloat(d.creditLimit) || 0, usedLimit: type === 'credit_card' ? (parseFloat(d.usedLimit) || 0) : 0,
-        statementDay: parseInt(d.statementDay) || 0, dueDay: parseInt(d.dueDay) || 0,
-        notes: d.notes || '', isActive: true, createdAt: new Date(now).toISOString()
-      };
-      list.push(acc); save(list);
-      var first = type === 'credit_card' ? acc.usedLimit : acc.currentBalance;
-      if (first) ledAdd([{ id: 'l' + now, accId: acc.id, dir: type === 'credit_card' ? 'out' : (first > 0 ? 'in' : 'out'), kind: 'opening', amount: Math.abs(first), eff: first, note: 'Açılış', ts: now }]);
-      return acc;
-    }
-    function update(id, d) {
-      var list = getAll(), a = list.find(function (x) { return x.id === id; }); if (!a) return null;
-      if (d.name !== undefined) a.name = String(d.name).trim();
-      if (d.color !== undefined) a.color = d.color;
-      if (d.icon !== undefined) a.icon = d.icon;
-      if (d.creditLimit !== undefined) a.creditLimit = parseFloat(d.creditLimit) || 0;
-      if (d.statementDay !== undefined) a.statementDay = parseInt(d.statementDay) || 0;
-      if (d.dueDay !== undefined) a.dueDay = parseInt(d.dueDay) || 0;
-      if (d.notes !== undefined) a.notes = d.notes;
-      if (d.isActive !== undefined) a.isActive = !!d.isActive;
-      save(list); return a;
-    }
-    function adjust(id, newVal, note) {            // elle düzeltme → ekstreye yazılır
-      var list = getAll(), a = list.find(function (x) { return x.id === id; }); if (!a) return;
-      var f = isCC(a) ? 'usedLimit' : 'currentBalance', eff = r2(newVal - num(a[f]));
-      if (!eff) return; a[f] = r2(newVal); save(list);
-      ledAdd([{ id: 'l' + Date.now(), accId: id, dir: (isCC(a) ? eff < 0 : eff > 0) ? 'in' : 'out', kind: 'adjust', amount: Math.abs(eff), eff: eff, note: note || 'Elle düzeltme', ts: Date.now() }]);
-    }
-    function remove(id) { save(getAll().filter(function (a) { return a.id !== id; })); wr(LEDGER, ledAll().filter(function (l) { return l.accId !== id; })); }
-    function availableLimit(a) { if (!a) return 0; return isCC(a) ? Math.max(0, num(a.creditLimit) - num(a.usedLimit)) : num(a.currentBalance); }
-
-    function apply(accountId, amount, direction) {
-      if (!accountId) return null;
-      var list = getAll(), a = list.find(function (x) { return x.id === accountId; }); if (!a) return null;
-      var amt = parseFloat(amount) || 0, eff;
-      if (isCC(a)) { eff = direction === 'expense' ? amt : -amt; a.usedLimit = Math.max(0, num(a.usedLimit) + eff); }
-      else { eff = direction === 'expense' ? -amt : amt; a.currentBalance = num(a.currentBalance) + eff; }
-      save(list);
-      ledAdd([{ id: 'l' + Date.now() + Math.random().toString(36).slice(2, 5), accId: accountId, dir: direction === 'expense' ? 'out' : 'in', kind: direction === 'expense' ? 'expense' : 'income', amount: amt, eff: eff, ts: Date.now() }]);
-      return a;
-    }
-    function transfer(fromId, toId, amount, o) {
-      o = o || {};
-      var list = getAll(), f = list.find(function (x) { return x.id === fromId; }), t = list.find(function (x) { return x.id === toId; });
-      if (!f || !t || f.id === t.id) return { ok: false, error: 'Geçersiz hesap seçimi.' };
-      var amt = r2(num(amount)); if (!(amt > 0)) return { ok: false, error: 'Tutar 0’dan büyük olmalı.' };
-      if (isCC(f)) { if (amt > r2(num(f.creditLimit) - num(f.usedLimit)) + .001) return { ok: false, error: '“' + f.name + '” limiti yetersiz.' }; }
-      else if (amt > num(f.currentBalance) + .001) return { ok: false, error: '“' + f.name + '” bakiyesi yetersiz (' + fmt2(f.currentBalance) + ').' };
-      if (isCC(t) && amt > num(t.usedLimit) + .001) return { ok: false, error: '“' + t.name + '” kart borcu ' + fmt2(t.usedLimit) + '. Fazlası yatırılamaz.' };
-      if (isCC(f)) f.usedLimit = r2(num(f.usedLimit) + amt); else f.currentBalance = r2(num(f.currentBalance) - amt);
-      if (isCC(t)) t.usedLimit = r2(num(t.usedLimit) - amt); else t.currentBalance = r2(num(t.currentBalance) + amt);
-      save(list);
-      var now = Date.now(), gid = 'g' + now, kind = o.kind || (isCC(t) ? 'card_pay' : 'transfer');
-      ledAdd([
-        { id: gid + 'a', gid: gid, accId: f.id, dir: 'out', kind: kind, amount: amt, eff: isCC(f) ? amt : -amt, counterId: t.id, counterName: t.name, note: o.note || '', ts: now },
-        { id: gid + 'b', gid: gid, accId: t.id, dir: 'in', kind: kind, amount: amt, eff: isCC(t) ? -amt : amt, counterId: f.id, counterName: f.name, note: o.note || '', ts: now }
-      ]);
-      return { ok: true };
-    }
-    window.Accounts = { __v: '2.0', getAll: getAll, getById: getById, create: create, update: update, remove: remove, adjust: adjust, availableLimit: availableLimit, apply: apply, transfer: transfer, TYPES: TYPES };
-
-    /* ───────── HAREKET (EKSTRE) ÜRETİCİ ───────── */
-    function txIndex() {
-      var st = getState(), m = new Map(); if (!st) return m;
-      var add = function (arr) { (arr || []).forEach(function (x) { if (x && x.id != null) m.set(String(x.id), x); }); };
-      add(st.gelirler); add(st.giderler);
-      Object.values(st.archives || {}).forEach(function (a) { add(a.gelirler); add(a.giderler); });
-      return m;
-    }
-    function movements(acc) {
-      var id = acc.id, cc = isCC(acc), idx = txIndex(), out = [];
-      var names = new Map(getAll().map(function (a) { return [a.id, a.name]; }));
-      var nm = function (cid, fb) { return names.get(cid) || fb || 'Silinmiş hesap'; };
-      var effOf = function (dir) { return cc ? (dir === 'in' ? -1 : 1) : (dir === 'in' ? 1 : -1); };
-      var log = rd(TXLOG, {});
-      Object.keys(log).forEach(function (k) {
-        var e = log[k], a = e.accountId === id, b = e.toAccountId === id; if (!a && !b) return;
-        var tx = idx.get(String(k)), amt = num(e.amount), ts = e.ts || 0;
-        if (tx && tx.tarih) { var base = new Date(tx.tarih + 'T00:00:00').getTime(), d = new Date(e.ts || Date.now()); if (!isNaN(base)) ts = base + (d.getHours() * 60 + d.getMinutes()) * 60000; }
-        var dir, kind, counter = '';
-        if (b) { dir = 'in'; kind = 'card_pay'; counter = nm(e.accountId); }
-        else if (e.toAccountId) { dir = 'out'; kind = 'card_pay'; counter = nm(e.toAccountId); }
-        else if (e.tip === 'gelir') { dir = 'in'; kind = 'income'; }
-        else if (e.tip === 'transfer') { dir = 'out'; kind = 'transfer'; }
-        else { dir = 'out'; kind = 'expense'; }
-        out.push({ key: 't' + k, ts: ts, seq: e.ts || 0, dir: dir, kind: kind, amount: amt, eff: effOf(dir) * amt, counter: counter, cat: tx ? (tx.kategori || '') : '', note: tx ? (tx.aciklama || '') : '' });
-      });
-      ledAll().filter(function (l) { return l.accId === id; }).forEach(function (l) {
-        out.push({ key: l.id, ts: l.ts, seq: l.ts, dir: l.dir, kind: l.kind, amount: l.amount, eff: l.eff, counter: l.counterId ? nm(l.counterId, l.counterName) : '', cat: '', note: l.note || '' });
-      });
-      out.sort(function (x, y) { return (y.ts - x.ts) || (y.seq - x.seq); });
-      var run = cc ? num(acc.usedLimit) : num(acc.currentBalance);
-      out.forEach(function (m) { m.after = run; run = r2(run - m.eff); });
-      return out;
-    }
-    function metaOf(m) {
-      var inn = m.dir === 'in', km = null;
-      if (typeof kategoriMeta === 'function' && m.cat && (m.kind === 'income' || m.kind === 'expense')) { try { km = kategoriMeta(m.kind === 'income' ? 'gelir' : 'gider', m.cat); } catch (e) {} }
-      var sub = [];
-      if (m.kind === 'income') return { icon: km ? km.icon : 'fa-arrow-down', c: km ? km.color : '#047857', bg: km ? km.bg : '#ECFDF5', title: m.cat || 'Gelir', sub: [m.note] };
-      if (m.kind === 'expense') return { icon: km ? km.icon : 'fa-arrow-up', c: km ? km.color : '#B91C1C', bg: km ? km.bg : '#FEF2F2', title: m.cat || 'Gider', sub: [m.note] };
-      if (m.kind === 'card_pay') return { icon: 'fa-credit-card', c: '#B45309', bg: '#FEF3C7', title: inn ? 'Kart borcu ödemesi alındı' : 'Kart borcu ödemesi', sub: [(inn ? '← ' : '→ ') + m.counter, m.note] };
-      if (m.kind === 'transfer') return { icon: 'fa-right-left', c: '#0F2A5C', bg: '#EEF2F9', title: inn ? 'Transfer alındı' : 'Transfer gönderildi', sub: [(inn ? '← ' : '→ ') + m.counter, m.note] };
-      if (m.kind === 'opening') return { icon: 'fa-flag', c: '#0891B2', bg: '#ECFEFF', title: 'Açılış bakiyesi', sub: [] };
-      return { icon: 'fa-sliders', c: '#64748B', bg: '#F1F5F9', title: 'Bakiye düzeltme', sub: [m.note] };
-    }
-
-    /* ───────── CSS ───────── */
-    var old = document.getElementById('acc-style'); if (old) old.remove();
-    if (!document.getElementById('acc-style-v2')) {
-      var st = document.createElement('style'); st.id = 'acc-style-v2';
-      st.textContent = [
-'#accPanel{background:var(--surface);border:1px solid var(--border);border-radius:18px;margin-bottom:16px;overflow:hidden;box-shadow:var(--shadow-md)}',
-'#accPanel .ax-head{position:relative;overflow:hidden;padding:16px;color:#fff;background:linear-gradient(135deg,#0F2A5C,#1E3A7A 55%,#0A1F44)}',
-'#accPanel .ax-head::after{content:"";position:absolute;right:-50px;top:-70px;width:190px;height:190px;border-radius:50%;background:radial-gradient(circle,rgba(74,123,200,.45),transparent 70%)}',
-'.ax-head-row{display:flex;align-items:center;gap:12px;position:relative;z-index:1}',
-'.ax-head-ico{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:17px}',
-'.ax-head-t{flex:1;min-width:0}.ax-head-title{font:800 14px Inter,sans-serif;letter-spacing:-.3px}.ax-head-sub{font-size:11px;opacity:.8;margin-top:2px}',
-'.ax-btn-add{padding:8px 13px;border-radius:10px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);color:#fff;font:800 11px Inter,sans-serif;cursor:pointer;display:flex;gap:5px;align-items:center}',
-'.ax-btn-add:active{transform:scale(.94)}',
-'.ax-net{position:relative;z-index:1;margin-top:14px}.ax-net small{display:block;font-size:10px;letter-spacing:.8px;text-transform:uppercase;opacity:.7;font-weight:700}',
-'.ax-net b{font:900 26px Inter,sans-serif;letter-spacing:-1px;font-variant-numeric:tabular-nums}',
-'.ax-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 14px 0}',
-'.ax-sum>div{background:var(--surface2);border:1px solid var(--border);border-radius:11px;padding:9px 10px;min-width:0}',
-'.ax-sum small{display:block;font-size:9px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px}',
-'.ax-sum b{font:800 12.5px Inter,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.3px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-'.ax-bar{display:flex;gap:6px;align-items:center;padding:12px 14px 8px}',
-'.ax-chips{display:flex;gap:6px;overflow-x:auto;flex:1;scrollbar-width:none}.ax-chips::-webkit-scrollbar{display:none}',
-'.ax-chip{flex-shrink:0;padding:6px 12px;border-radius:99px;border:1.5px solid var(--border);background:var(--surface2);font:700 11px Inter,sans-serif;color:var(--text2);cursor:pointer;display:flex;gap:5px;align-items:center}',
-'.ax-chip i.n{font-style:normal;font-size:9.5px;background:rgba(0,0,0,.08);padding:1px 6px;border-radius:99px}',
-'.ax-chip.on{background:var(--primary);border-color:var(--primary);color:#fff}.ax-chip.on i.n{background:rgba(255,255,255,.25)}',
-'.ax-seg{display:flex;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:2px;flex-shrink:0}',
-'.ax-seg button{width:30px;height:28px;border:0;background:none;border-radius:8px;color:var(--text3);cursor:pointer;font-size:12px}.ax-seg button.on{background:var(--primary);color:#fff}',
-'.ax-search{margin:0 14px 8px;position:relative}.ax-search i{position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:12px;color:var(--text3)}',
-'.ax-search input{width:100%;padding:9px 12px 9px 32px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface2);color:var(--text);font-size:16px;box-sizing:border-box}',
-'#accGrid{padding:4px 14px 14px}',
-'#accGrid.rail{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch}#accGrid.rail::-webkit-scrollbar{display:none}',
-'#accGrid.list{display:flex;flex-direction:column;gap:8px}',
-'.ax-card{flex:0 0 236px;scroll-snap-align:start;position:relative;overflow:hidden;border-radius:16px;padding:14px;color:#fff;cursor:pointer;min-height:148px;display:flex;flex-direction:column;box-shadow:0 6px 16px rgba(15,42,92,.22);transition:transform .15s}',
-'.ax-card:active{transform:scale(.97)}.ax-card::before{content:"";position:absolute;right:-30px;top:-40px;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.12)}',
-'.ax-card.off{filter:grayscale(.7);opacity:.75}',
-'.ax-c-top{display:flex;align-items:center;gap:9px;position:relative;z-index:1}',
-'.ax-c-ico{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0}',
-'.acc-card-name{font:800 13px Inter,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}',
-'.ax-pasif{font-size:8px;background:rgba(0,0,0,.3);padding:2px 6px;border-radius:99px;margin-left:5px;vertical-align:middle}',
-'.ax-c-type{font-size:9.5px;opacity:.75;text-transform:uppercase;letter-spacing:.5px;font-weight:700;margin-top:8px;position:relative;z-index:1}',
-'.ax-c-lab{font-size:9.5px;opacity:.7;margin-top:auto;padding-top:8px;position:relative;z-index:1}',
-'.acc-card-balance-val{font:900 21px Inter,sans-serif;letter-spacing:-.6px;font-variant-numeric:tabular-nums;position:relative;z-index:1}',
-'.ax-c-prog{height:4px;border-radius:9px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:7px;position:relative;z-index:1}.ax-c-prog i{display:block;height:100%;background:#fff;border-radius:9px}.ax-c-prog i.w{background:#FCA5A5}',
-'.ax-c-foot{display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-top:6px;position:relative;z-index:1;gap:6px}',
-'.ax-pay{background:rgba(255,255,255,.95);color:#92400E;border:0;border-radius:8px;padding:4px 10px;font:800 10px Inter,sans-serif;cursor:pointer;flex-shrink:0}',
-'.ax-card.add{background:var(--surface2);color:var(--text3);border:2px dashed var(--border-strong);box-shadow:none;align-items:center;justify-content:center;gap:6px;font-weight:700;font-size:12px}.ax-card.add::before{display:none}',
-'.ax-row{display:flex;align-items:center;gap:11px;padding:11px 12px;border:1px solid var(--border);border-left:4px solid var(--c);border-radius:12px;background:var(--surface);cursor:pointer}.ax-row:active{background:var(--surface2)}',
-'.ax-row .ic{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--c);flex-shrink:0}',
-'.ax-row .nf{flex:1;min-width:0}.ax-row .nf b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ax-row .nf small{font-size:10px;color:var(--text3)}',
-'.ax-row .am{text-align:right;font:800 14px Inter,sans-serif;font-variant-numeric:tabular-nums}.ax-row .am small{display:block;font-size:9px;color:var(--text3);font-weight:600}',
-'.ax-empty{text-align:center;padding:26px 14px;color:var(--text3);font-size:12px;border:2px dashed var(--border);border-radius:14px;width:100%}',
-/* Modal */
-'.ax-container{padding:0!important;align-items:stretch!important}',
-'.swal2-popup.ax-popup{padding:0!important;display:flex!important;flex-direction:column!important;overflow:hidden!important;max-width:560px!important;width:100%!important;max-height:94vh!important;border-radius:22px!important}',
-'.ax-popup .swal2-title{display:none!important}.ax-popup .swal2-html-container{margin:0!important;padding:0!important;overflow-y:auto!important;flex:1;min-height:0;background:var(--surface3)!important;text-align:left}',
-'.ax-popup .swal2-close{color:#fff!important;z-index:20;top:12px!important;right:12px!important;background:rgba(255,255,255,.2)!important;border-radius:50%!important}',
-'@media(max-width:520px){.swal2-popup.ax-popup{max-width:100vw!important;height:100dvh!important;max-height:100dvh!important;border-radius:0!important;margin:0!important}}',
-'.ax-hero{padding:calc(env(safe-area-inset-top) + 20px) 18px 18px;color:#fff;position:relative;overflow:hidden}',
-'.ax-hero::after{content:"";position:absolute;right:-50px;top:-60px;width:200px;height:200px;border-radius:50%;background:rgba(255,255,255,.12)}',
-'.ax-h-top{display:flex;gap:12px;align-items:center;position:relative;z-index:1;padding-right:38px}',
-'.ax-h-ico{width:44px;height:44px;border-radius:13px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:19px}',
-'.ax-h-name{font:800 17px Inter,sans-serif;letter-spacing:-.4px}.ax-h-type{font-size:11px;opacity:.78;margin-top:2px}',
-'.ax-h-lab{font-size:10px;text-transform:uppercase;letter-spacing:.8px;opacity:.72;font-weight:700;margin-top:16px;position:relative;z-index:1}',
-'.ax-h-bal{font:900 30px Inter,sans-serif;letter-spacing:-1px;font-variant-numeric:tabular-nums;position:relative;z-index:1}',
-'.ax-h-meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;position:relative;z-index:1}',
-'.ax-pill{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.25);border-radius:99px;padding:4px 10px;font-size:10.5px;font-weight:700}.ax-pill.red{background:rgba(220,38,38,.55)}.ax-pill.amb{background:rgba(245,158,11,.5)}',
-'.ax-acts{display:flex;gap:8px;padding:12px 14px;background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}',
-'.ax-act{flex:1;height:42px;border-radius:11px;border:1.5px solid var(--border);background:var(--surface2);color:var(--text2);font:800 11.5px Inter,sans-serif;cursor:pointer;display:flex;gap:6px;align-items:center;justify-content:center}',
-'.ax-act.pri{background:var(--primary);border-color:var(--primary);color:#fff}.ax-act.warn{background:#B45309;border-color:#B45309;color:#fff}.ax-act:active{transform:scale(.96)}',
-'.ax-body{padding:14px;display:flex;flex-direction:column;gap:14px}',
-'.ax-sec{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:13px}',
-'.ax-sec-t{font:800 11px Inter,sans-serif;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}',
-'.ax-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}',
-'.ax-st{background:var(--surface2);border:1px solid var(--border);border-radius:11px;padding:9px 10px;min-width:0}',
-'.ax-st small{display:block;font-size:9px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.3px;margin-bottom:3px}',
-'.ax-st b{font:800 12.5px Inter,sans-serif;font-variant-numeric:tabular-nums;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-'.pos{color:#047857}.neg{color:#B91C1C}',
-'.ax-bars{display:flex;gap:8px;align-items:flex-end;height:96px}',
-'.ax-bc{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}',
-'.ax-bp{display:flex;gap:3px;align-items:flex-end;height:78px;width:100%;justify-content:center}.ax-bp i{width:38%;max-width:16px;border-radius:4px 4px 0 0;min-height:2px}',
-'.ax-bc small{font-size:9px;color:var(--text3);font-weight:700}',
-'.ax-leg{display:flex;gap:12px;font-size:10px;color:var(--text3);margin-top:8px}.ax-leg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}',
-'.ax-cat{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:11.5px}.ax-cat .nm{width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}',
-'.ax-cat .tr{flex:1;height:6px;background:var(--surface3);border-radius:9px;overflow:hidden}.ax-cat .tr i{display:block;height:100%;border-radius:9px;background:var(--danger)}.ax-cat .vl{width:78px;text-align:right;font-weight:800;font-variant-numeric:tabular-nums}',
-'.ax-mv-day{font:800 10px Inter,sans-serif;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);padding:10px 2px 6px}',
-'.ax-mv{display:flex;gap:11px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--border)}.ax-mv:last-child{border-bottom:0}',
-'.ax-mv .ic{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0}',
-'.ax-mv .nf{flex:1;min-width:0}.ax-mv .nf b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ax-mv .nf small{display:block;font-size:10.5px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}',
-'.ax-mv .am{text-align:right;flex-shrink:0}.ax-mv .am b{display:block;font:800 13px Inter,sans-serif;font-variant-numeric:tabular-nums}.ax-mv .am small{font-size:9.5px;color:var(--text3)}',
-'.ax-pg{display:flex;justify-content:center;align-items:center;gap:12px;padding-top:12px}.ax-pg button{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--border);background:var(--surface2);color:var(--text2);cursor:pointer}.ax-pg button:disabled{opacity:.3}.ax-pg span{font-size:11.5px;font-weight:700;color:var(--text3)}',
-/* Formlar */
-'.ax-f{text-align:left;display:flex;flex-direction:column;gap:11px}.ax-f label{display:block;font-size:10.5px;font-weight:800;color:var(--text2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px}',
-'.ax-f input,.ax-f select,.ax-f textarea{width:100%;padding:11px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface2);color:var(--text);font-size:16px;font-weight:600;box-sizing:border-box;font-family:inherit}',
-'.ax-f input:focus,.ax-f select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-light)}',
-'.ax-f .r2{display:grid;grid-template-columns:1fr 1fr;gap:9px}',
-'.ax-types{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.ax-ty{padding:9px 4px;border:1.5px solid var(--border);border-radius:11px;background:var(--surface2);text-align:center;cursor:pointer;font:700 10px Inter,sans-serif;color:var(--text2)}.ax-ty i{display:block;font-size:16px;margin-bottom:4px}.ax-ty.on{background:var(--primary);color:#fff;border-color:var(--primary)}',
-'.ax-sw{display:flex;gap:7px;flex-wrap:wrap}.ax-sw span{width:28px;height:28px;border-radius:50%;cursor:pointer;border:3px solid transparent;box-shadow:0 0 0 1px var(--border)}.ax-sw span.on{border-color:var(--surface);box-shadow:0 0 0 2.5px var(--text)}',
-'.ax-info{padding:10px 12px;background:var(--primary-light);border-radius:10px;font-size:12px;line-height:1.55;color:var(--text2)}',
-'.ax-qa{display:flex;gap:6px;margin-top:6px}.ax-qa button{padding:5px 11px;border-radius:99px;border:1.5px solid var(--border);background:var(--surface2);color:var(--text2);font:700 10.5px Inter,sans-serif;cursor:pointer}'
-      ].join('\n');
-      document.head.appendChild(st);
-    }
-
-    /* ───────── PANEL ───────── */
-    var Q = '';  /* arama */
-    function groupOf(a) { return a.type === 'bank' ? 'bank' : a.type === 'credit_card' ? 'credit_card' : 'other'; }
-
-    function cardHTML(a) {
-      var cc = isCC(a), t = TYPES[a.type] || TYPES.bank, c = a.color || t.color;
-      var bal = cc ? num(a.usedLimit) : num(a.currentBalance), avail = availableLimit(a);
-      var pct = cc && a.creditLimit > 0 ? Math.min(100, num(a.usedLimit) / a.creditLimit * 100) : 0;
-      var due = cc ? daysTo(a.dueDay) : null;
-      return '<div class="acc-card ax-card ' + a.type + (a.isActive === false ? ' off' : '') + '" style="background:' + grad(c) + '" onclick="Accounts.ui.openDetail(\'' + a.id + '\')">' +
-        '<div class="ax-c-top"><div class="ax-c-ico"><i class="fas ' + esc(a.icon || t.icon) + '"></i></div><div class="acc-card-name">' + esc(a.name) + (a.isActive === false ? '<span class="ax-pasif">PASİF</span>' : '') + '</div></div>' +
-        '<div class="ax-c-type">' + t.label + '</div>' +
-        '<div class="ax-c-lab">' + (cc ? 'Kullanılan borç' : 'Bakiye') + '</div>' +
-        '<div class="acc-card-balance-val">' + fmtTL(Math.abs(bal)) + '</div>' +
-        (cc ? '<div class="ax-c-prog"><i class="' + (pct > 80 ? 'w' : '') + '" style="width:' + pct.toFixed(1) + '%"></i></div>' +
-          '<div class="ax-c-foot"><span>Kalan ' + fmtTL(avail) + (due != null ? ' · ' + (due === 0 ? 'son ödeme bugün' : due + ' gün') : '') + '</span>' +
-          (num(a.usedLimit) > 0 ? '<button class="ax-pay" onclick="event.stopPropagation();Accounts.ui.openPay(\'' + a.id + '\')">Öde</button>' : '') + '</div>' : '') +
-        '</div>';
-    }
-    function rowHTML(a) {
-      var cc = isCC(a), t = TYPES[a.type] || TYPES.bank, c = a.color || t.color, bal = cc ? num(a.usedLimit) : num(a.currentBalance);
-      return '<div class="acc-card ax-row" style="--c:' + c + '" onclick="Accounts.ui.openDetail(\'' + a.id + '\')">' +
-        '<div class="ic"><i class="fas ' + esc(a.icon || t.icon) + '"></i></div>' +
-        '<div class="nf"><b class="acc-card-name" style="color:var(--text);font-size:13px;display:block">' + esc(a.name) + (a.isActive === false ? '<span class="ax-pasif" style="background:#94a3b8">PASİF</span>' : '') + '</b><small>' + t.label + (cc ? ' · Kalan ' + fmtTL(availableLimit(a)) : '') + '</small></div>' +
-        '<div class="am"><span class="acc-card-balance-val ' + (cc ? 'neg' : (bal >= 0 ? 'pos' : 'neg')) + '" style="font-size:14px;color:inherit">' + fmtTL(Math.abs(bal)) + '</span><small>' + (cc ? 'Borç' : 'Bakiye') + '</small></div></div>';
-    }
-
-    function renderCards() {
-      var panel = document.getElementById('accPanel'); if (!panel) return;
-      var list = getAll(), p = pref(), act = list.filter(function (a) { return a.isActive !== false; });
-      var assets = act.filter(function (a) { return !isCC(a); }).reduce(function (s, a) { return s + num(a.currentBalance); }, 0);
-      var debt = act.filter(isCC).reduce(function (s, a) { return s + num(a.usedLimit); }, 0);
-      var free = act.filter(isCC).reduce(function (s, a) { return s + availableLimit(a); }, 0);
-      var net = assets - debt;
-      var sub = document.getElementById('accHeadSub'); if (sub) sub.textContent = list.length + ' hesap · ' + list.filter(isCC).length + ' kart';
-      document.getElementById('axNet').textContent = fmt2(net);
-      var sum = document.getElementById('accSummary');
-      sum.style.display = list.length ? 'grid' : 'none';
-      sum.innerHTML = '<div><small>Varlık</small><b class="pos">' + fmtTL(assets) + '</b></div><div><small>Kart borcu</small><b class="neg">' + fmtTL(debt) + '</b></div><div><small>Kalan limit</small><b>' + fmtTL(free) + '</b></div>';
-
-      var cnt = { all: list.length, bank: 0, credit_card: 0, other: 0 }; list.forEach(function (a) { cnt[groupOf(a)]++; });
-      var flt = p.filter; if (flt !== 'all' && !cnt[flt]) { flt = 'all'; setPref({ filter: 'all' }); }
-      var chips = [['all', 'Tümü'], ['bank', 'Banka'], ['credit_card', 'Kartlar'], ['other', 'Nakit/Cüzdan']].filter(function (c) { return c[0] === 'all' || cnt[c[0]]; })
-        .map(function (c) { return '<span class="ax-chip' + (flt === c[0] ? ' on' : '') + '" onclick="Accounts.ui.setFilter(\'' + c[0] + '\')">' + c[1] + '<i class="n">' + cnt[c[0]] + '</i></span>'; }).join('');
-      document.getElementById('axBar').style.display = list.length ? 'flex' : 'none';
-      document.getElementById('axChips').innerHTML = chips;
-      document.getElementById('axSeg').innerHTML = '<button class="' + (p.view === 'rail' ? 'on' : '') + '" title="Kartlar" onclick="Accounts.ui.setView(\'rail\')"><i class="fas fa-credit-card"></i></button><button class="' + (p.view === 'list' ? 'on' : '') + '" title="Liste" onclick="Accounts.ui.setView(\'list\')"><i class="fas fa-list"></i></button>';
-      document.getElementById('axSearchWrap').style.display = list.length > 6 ? 'block' : 'none';
-
-      var grid = document.getElementById('accGrid'); grid.className = p.view;
-      if (!list.length) { grid.className = 'rail'; grid.innerHTML = '<div class="ax-empty"><i class="fas fa-wallet" style="font-size:26px;display:block;margin-bottom:8px;opacity:.5"></i><b style="color:var(--text)">Henüz hesap yok</b><br>Banka, kredi kartı, nakit veya cüzdan ekleyerek başla.<br><button class="ax-btn-add" style="margin:12px auto 0;background:var(--primary);border:0" onclick="Accounts.ui.openAdd()"><i class="fas fa-plus"></i> İlk hesabı ekle</button></div>'; return; }
-      var shown = list.filter(function (a) { return (flt === 'all' || groupOf(a) === flt) && (!Q || a.name.toLowerCase().indexOf(Q) > -1); });
-      if (!shown.length) { grid.innerHTML = '<div class="ax-empty">Sonuç bulunamadı</div>'; return; }
-      grid.innerHTML = shown.map(p.view === 'rail' ? cardHTML : rowHTML).join('') +
-        (p.view === 'rail' ? '<div class="ax-card add" onclick="Accounts.ui.openAdd()"><i class="fas fa-plus" style="font-size:20px"></i>Hesap Ekle</div>' : '');
-    }
-
-    /* ───────── DETAY MODALI ───────── */
-    var M = { id: null, period: 30, filter: 'all', q: '', page: 1, all: [], open: false };
-
-    function periodView() {
-      var cut = M.period ? Date.now() - M.period * 864e5 : 0;
-      return M.all.filter(function (m) { return m.ts >= cut; });
-    }
-    function openDetail(id, keep) {
-      var a = getById(id); if (!a) return;
-      if (!keep || M.id !== id) M = { id: id, period: 30, filter: 'all', q: '', page: 1, all: [], open: false };
-      return Swal.fire({
-        title: '', html: '<div id="axDetail"></div>', showConfirmButton: false, showCloseButton: true, width: 560, padding: 0,
-        customClass: { popup: 'ax-popup', container: 'ax-container' },
-        didOpen: function () { M.open = true; drawDetail(); }, willClose: function () { M.open = false; }
-      });
-    }
-    function drawDetail() {
-      var a = getById(M.id), el = document.getElementById('axDetail'); if (!a || !el) return;
-      var cc = isCC(a), t = TYPES[a.type] || TYPES.bank, c = a.color || t.color;
-      M.all = movements(a);
-      var bal = cc ? num(a.usedLimit) : num(a.currentBalance), pct = cc && a.creditLimit > 0 ? Math.min(100, num(a.usedLimit) / a.creditLimit * 100) : 0;
-      var pills = '';
-      if (cc) {
-        pills += '<span class="ax-pill">Limit ' + fmtTL(a.creditLimit) + '</span><span class="ax-pill">Kalan ' + fmtTL(availableLimit(a)) + '</span><span class="ax-pill' + (pct > 80 ? ' red' : '') + '">%' + pct.toFixed(0) + ' dolu</span>';
-        var ds = daysTo(a.statementDay), dd = daysTo(a.dueDay);
-        if (ds != null) pills += '<span class="ax-pill">Hesap kesim: ' + (ds === 0 ? 'bugün' : ds + ' gün') + '</span>';
-        if (dd != null) pills += '<span class="ax-pill' + (dd <= 3 ? ' red' : dd <= 7 ? ' amb' : '') + '">Son ödeme: ' + (dd === 0 ? 'bugün' : dd + ' gün') + '</span>';
-      } else { pills += '<span class="ax-pill">' + M.all.length + ' hareket</span>'; if (a.isActive === false) pills += '<span class="ax-pill red">Pasif</span>'; }
-      var hasDebt = getAll().some(function (x) { return isCC(x) && x.isActive !== false && num(x.usedLimit) > 0; });
-      var acts = cc
-        ? '<button class="ax-act warn" onclick="Accounts.ui.openPay(\'' + a.id + '\')"' + (num(a.usedLimit) > 0 ? '' : ' disabled style="opacity:.45"') + '><i class="fas fa-hand-holding-dollar"></i> Borç Öde</button>'
-        : '<button class="ax-act pri" onclick="Accounts.ui.openTransfer(\'' + a.id + '\')"><i class="fas fa-right-left"></i> Transfer</button>' + (hasDebt ? '<button class="ax-act warn" onclick="Accounts.ui.openPay(null,\'' + a.id + '\')"><i class="fas fa-credit-card"></i> Kart Öde</button>' : '');
-      acts += '<button class="ax-act" onclick="Accounts.ui.openUpdateForm(\'' + a.id + '\')"><i class="fas fa-pen"></i> Düzenle</button>';
-      el.innerHTML =
-        '<div class="ax-hero" style="background:' + grad(c) + '"><div class="ax-h-top"><div class="ax-h-ico"><i class="fas ' + esc(a.icon || t.icon) + '"></i></div><div><div class="ax-h-name">' + esc(a.name) + '</div><div class="ax-h-type">' + t.label + '</div></div></div>' +
-        '<div class="ax-h-lab">' + (cc ? 'Kullanılan borç' : 'Güncel bakiye') + '</div><div class="ax-h-bal">' + fmt2(Math.abs(bal)) + '</div><div class="ax-h-meta">' + pills + '</div></div>' +
-        '<div class="ax-acts">' + acts + '</div>' +
-        '<div class="ax-body">' +
-          '<div class="ax-chips" id="axPer">' + [[30, 'Son 30 gün'], [90, 'Son 90 gün'], [0, 'Tümü']].map(function (p) { return '<span class="ax-chip' + (M.period === p[0] ? ' on' : '') + '" onclick="Accounts.ui.setPeriod(' + p[0] + ')">' + p[1] + '</span>'; }).join('') + '</div>' +
-          '<div id="axStats"></div>' +
-          '<div class="ax-sec"><div class="ax-sec-t"><span>Hareketler</span><span id="axCount"></span></div>' +
-            '<div class="ax-chips" style="margin-bottom:9px" id="axFil">' + [['all', 'Tümü'], ['in', 'Giriş'], ['out', 'Çıkış'], ['xfer', 'Transfer/Ödeme']].map(function (f) { return '<span class="ax-chip' + (M.filter === f[0] ? ' on' : '') + '" onclick="Accounts.ui.setMvFilter(\'' + f[0] + '\')">' + f[1] + '</span>'; }).join('') + '</div>' +
-            '<div class="ax-search" style="margin:0 0 6px"><i class="fas fa-search"></i><input id="axQ" placeholder="Kategori, kişi, açıklama ara…" value="' + esc(M.q) + '" oninput="Accounts.ui.setMvQ(this.value)"></div>' +
-            '<div id="axMoves"></div></div>' +
-        '</div>';
-      drawStats(); drawMoves();
-    }
-    function drawStats() {
-      var el = document.getElementById('axStats'); if (!el) return;
-      var a = getById(M.id), cc = isCC(a), v = periodView().filter(function (m) { return m.kind !== 'opening' && m.kind !== 'adjust'; });
-      var inS = 0, outS = 0, exp = 0, expN = 0, maxE = 0, cats = {};
-      v.forEach(function (m) {
-        if (m.dir === 'in') inS += m.amount; else outS += m.amount;
-        if (m.kind === 'expense') { exp += m.amount; expN++; if (m.amount > maxE) maxE = m.amount; var k = m.cat || 'Diğer'; cats[k] = (cats[k] || 0) + m.amount; }
-      });
-      var span = M.period || Math.max(1, Math.ceil((Date.now() - Math.min.apply(null, M.all.map(function (m) { return m.ts; }).concat([Date.now()]))) / 864e5));
-      var net = inS - outS;
-      var tile = function (l, val, cls) { return '<div class="ax-st"><small>' + l + '</small><b class="' + (cls || '') + '">' + val + '</b></div>'; };
-      var stats = '<div class="ax-stats">' +
-        tile(cc ? 'Ödeme' : 'Giriş', fmtTL(inS), 'pos') + tile(cc ? 'Harcama' : 'Çıkış', fmtTL(outS), 'neg') + tile('Net akış', (net >= 0 ? '+' : '−') + fmtTL(Math.abs(net)), net >= 0 ? 'pos' : 'neg') +
-        tile('Günlük ort. harcama', fmtTL(exp / span)) + tile('En büyük harcama', fmtTL(maxE)) + tile('İşlem sayısı', v.length) + '</div>';
-      /* 6 aylık grafik (tüm zamanlar) */
-      var mm = {}; M.all.forEach(function (x) { if (x.kind === 'opening' || x.kind === 'adjust') return; var d = new Date(x.ts), k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); mm[k] = mm[k] || { i: 0, o: 0 }; mm[k][x.dir === 'in' ? 'i' : 'o'] += x.amount; });
-      var keys = [], n = new Date(); for (var i = 5; i >= 0; i--) { var d = new Date(n.getFullYear(), n.getMonth() - i, 1); keys.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
-      var mx = Math.max.apply(null, [1].concat(keys.map(function (k) { return mm[k] ? Math.max(mm[k].i, mm[k].o) : 0; })));
-      var chart = '<div class="ax-sec"><div class="ax-sec-t"><span>6 Aylık Akış</span></div><div class="ax-bars">' + keys.map(function (k) {
-        var o = mm[k] || { i: 0, o: 0 };
-        return '<div class="ax-bc"><div class="ax-bp"><i style="height:' + (o.i / mx * 100) + '%;background:#10B981" title="' + fmtTL(o.i) + '"></i><i style="height:' + (o.o / mx * 100) + '%;background:#EF4444" title="' + fmtTL(o.o) + '"></i></div><small>' + MONTHS[parseInt(k.slice(5)) - 1] + '</small></div>';
-      }).join('') + '</div><div class="ax-leg"><span><i style="background:#10B981"></i>' + (cc ? 'Ödeme' : 'Giriş') + '</span><span><i style="background:#EF4444"></i>' + (cc ? 'Harcama' : 'Çıkış') + '</span></div></div>';
-      var ce = Object.keys(cats).map(function (k) { return [k, cats[k]]; }).sort(function (x, y) { return y[1] - x[1]; }).slice(0, 5), top = ce.length ? ce[0][1] : 1;
-      var catHTML = ce.length ? '<div class="ax-sec"><div class="ax-sec-t"><span>Harcama Kategorileri</span></div>' + ce.map(function (x) { return '<div class="ax-cat"><span class="nm">' + esc(x[0]) + '</span><span class="tr"><i style="width:' + (x[1] / top * 100) + '%"></i></span><span class="vl">' + fmtTL(x[1]) + '</span></div>'; }).join('') + '</div>' : '';
-      el.innerHTML = '<div style="display:flex;flex-direction:column;gap:14px">' + stats + chart + catHTML + '</div>';
-    }
-    function drawMoves() {
-      var el = document.getElementById('axMoves'); if (!el) return;
-      var q = M.q.trim().toLowerCase(), cc = isCC(getById(M.id));
-      var v = periodView().filter(function (m) {
-        if (M.filter === 'in' && m.dir !== 'in') return false;
-        if (M.filter === 'out' && m.dir !== 'out') return false;
-        if (M.filter === 'xfer' && m.kind !== 'card_pay' && m.kind !== 'transfer') return false;
-        if (q) { var mt = metaOf(m); if ((mt.title + ' ' + m.counter + ' ' + m.cat + ' ' + m.note).toLowerCase().indexOf(q) < 0) return false; }
-        return true;
-      });
-      var tot = Math.max(1, Math.ceil(v.length / PAGE_SIZE)); M.page = Math.min(Math.max(1, M.page), tot);
-      var items = v.slice((M.page - 1) * PAGE_SIZE, M.page * PAGE_SIZE), last = '', html = '';
-      document.getElementById('axCount').textContent = v.length + ' kayıt';
-      if (!items.length) { el.innerHTML = '<div class="ax-empty" style="border:0">Bu filtrede hareket yok</div>'; return; }
-      items.forEach(function (m) {
-        var dl = dayLabel(m.ts); if (dl !== last) { html += '<div class="ax-mv-day">' + dl + '</div>'; last = dl; }
-        var mt = metaOf(m), sub = mt.sub.filter(Boolean).map(esc).join(' · ');
-        html += '<div class="ax-mv"><div class="ic" style="background:' + mt.bg + ';color:' + mt.c + '"><i class="fas ' + mt.icon + '"></i></div><div class="nf"><b>' + esc(mt.title) + '</b><small>' + (sub ? sub + ' · ' : '') + timeLabel(m.ts) + '</small></div>' +
-          '<div class="am"><b class="' + (m.dir === 'in' ? 'pos' : 'neg') + '">' + (m.dir === 'in' ? '+' : '−') + fmt2(m.amount) + '</b><small>' + (cc ? 'Borç ' : 'Bakiye ') + fmtTL(m.after) + '</small></div></div>';
-      });
-      if (tot > 1) html += '<div class="ax-pg"><button ' + (M.page <= 1 ? 'disabled' : '') + ' onclick="Accounts.ui.setPage(' + (M.page - 1) + ')"><i class="fas fa-chevron-left"></i></button><span>' + M.page + ' / ' + tot + '</span><button ' + (M.page >= tot ? 'disabled' : '') + ' onclick="Accounts.ui.setPage(' + (M.page + 1) + ')"><i class="fas fa-chevron-right"></i></button></div>';
-      el.innerHTML = html;
-    }
-
-    /* ───────── FORMLAR ───────── */
-    var reopen = function (id) { return function () { refresh(); if (getById(id)) openDetail(id, true); }; };
-    function swatches(cur) { return '<div class="ax-sw" id="axSw">' + PALETTE.map(function (c) { return '<span data-c="' + c + '" class="' + (c === cur ? 'on' : '') + '" style="background:' + c + '"></span>'; }).join('') + '</div>'; }
-    function bindSwatches() { var sw = document.getElementById('axSw'); if (!sw) return; sw.addEventListener('click', function (e) { var s = e.target.closest('span[data-c]'); if (!s) return; sw.querySelectorAll('span').forEach(function (x) { x.classList.remove('on'); }); s.classList.add('on'); }); }
-    var pickedColor = function () { var s = document.querySelector('#axSw span.on'); return s ? s.getAttribute('data-c') : null; };
-    var W = 'min(560px, calc(100vw - 20px))';
-
-    function openAdd() {
-      var type = 'bank';
-      Swal.fire({
-        title: 'Yeni Hesap', width: W, showCancelButton: true, confirmButtonText: 'Oluştur', cancelButtonText: 'İptal', confirmButtonColor: '#0F2A5C',
-        html: '<div class="ax-f"><div><label>Tür</label><div class="ax-types" id="axTy">' + Object.keys(TYPES).map(function (k) { return '<div class="ax-ty' + (k === 'bank' ? ' on' : '') + '" data-t="' + k + '"><i class="fas ' + TYPES[k].icon + '"></i>' + TYPES[k].short + '</div>'; }).join('') + '</div></div>' +
-          '<div><label>Hesap adı</label><input id="ax-name" maxlength="30" placeholder="Ziraat Bankası"></div>' +
-          '<div id="ax-bank"><label id="ax-oplab">Açılış bakiyesi</label><input id="ax-open" type="number" step="0.01" inputmode="decimal" placeholder="0,00"></div>' +
-          '<div id="ax-cc" style="display:none;flex-direction:column;gap:11px"><div class="r2"><div><label>Kredi limiti</label><input id="ax-limit" type="number" step="0.01" inputmode="decimal"></div><div><label>Mevcut borç</label><input id="ax-used" type="number" step="0.01" inputmode="decimal" placeholder="0,00"></div></div>' +
-          '<div class="r2"><div><label>Hesap kesim günü</label><input id="ax-stmt" type="number" min="1" max="31" placeholder="15"></div><div><label>Son ödeme günü</label><input id="ax-due" type="number" min="1" max="31" placeholder="25"></div></div></div>' +
-          '<div><label>Renk</label>' + swatches(TYPES.bank.color) + '</div></div>',
-        didOpen: function () {
-          bindSwatches();
-          document.getElementById('axTy').addEventListener('click', function (e) {
-            var b = e.target.closest('.ax-ty'); if (!b) return; type = b.getAttribute('data-t');
-            document.querySelectorAll('#axTy .ax-ty').forEach(function (x) { x.classList.toggle('on', x === b); });
-            document.getElementById('ax-bank').style.display = type === 'credit_card' ? 'none' : '';
-            document.getElementById('ax-cc').style.display = type === 'credit_card' ? 'flex' : 'none';
-            document.querySelectorAll('#axSw span').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-c') === TYPES[type].color); });
-          });
-        },
-        preConfirm: function () {
-          var name = document.getElementById('ax-name').value.trim(); if (!name) { Swal.showValidationMessage('Hesap adı zorunlu'); return false; }
-          if (type === 'credit_card') {
-            var lim = parseFloat(document.getElementById('ax-limit').value) || 0, used = parseFloat(document.getElementById('ax-used').value) || 0;
-            if (lim <= 0) { Swal.showValidationMessage('Kart için kredi limiti gir'); return false; }
-            if (used > lim) { Swal.showValidationMessage('Mevcut borç limiti aşamaz'); return false; }
-          }
-          return { name: name, type: type, color: pickedColor(), openingBalance: parseFloat(document.getElementById('ax-open').value) || 0, creditLimit: parseFloat(document.getElementById('ax-limit').value) || 0, usedLimit: parseFloat(document.getElementById('ax-used').value) || 0, statementDay: parseInt(document.getElementById('ax-stmt').value) || 0, dueDay: parseInt(document.getElementById('ax-due').value) || 0 };
-        }
-      }).then(function (r) { if (!r.isConfirmed || !r.value) return; var a = create(r.value); refresh(); toast('✅ Hesap eklendi'); openDetail(a.id); });
-    }
-
-    function openUpdateForm(id) {
-      var a = getById(id); if (!a) return; var cc = isCC(a);
-      Swal.fire({
-        title: 'Hesabı Düzenle', width: W, showCancelButton: true, showDenyButton: true, confirmButtonText: 'Kaydet', denyButtonText: 'Hesabı Sil', cancelButtonText: 'Vazgeç', confirmButtonColor: '#0F2A5C', denyButtonColor: '#B91C1C',
-        html: '<div class="ax-f"><div class="r2"><div><label>Hesap adı</label><input id="ax-name" maxlength="30" value="' + esc(a.name) + '"></div><div><label>Durum</label><select id="ax-act"><option value="1"' + (a.isActive !== false ? ' selected' : '') + '>Aktif</option><option value="0"' + (a.isActive === false ? ' selected' : '') + '>Pasif</option></select></div></div>' +
-          '<div><label>Renk</label>' + swatches(a.color || TYPES[a.type].color) + '</div>' +
-          (cc ? '<div class="r2"><div><label>Kredi limiti</label><input id="ax-limit" type="number" step="0.01" value="' + num(a.creditLimit) + '"></div><div><label>Kullanılan borç</label><input id="ax-val" type="number" step="0.01" value="' + num(a.usedLimit) + '"></div></div>' +
-            '<div class="r2"><div><label>Hesap kesim günü</label><input id="ax-stmt" type="number" min="1" max="31" value="' + (a.statementDay || '') + '"></div><div><label>Son ödeme günü</label><input id="ax-due" type="number" min="1" max="31" value="' + (a.dueDay || '') + '"></div></div>'
-            : '<div><label>Güncel bakiye</label><input id="ax-val" type="number" step="0.01" value="' + num(a.currentBalance) + '"></div>') +
-          '<div class="ax-info">Bakiye/borç değerini elle değiştirirsen fark, ekstrede “Bakiye düzeltme” olarak görünür.</div>' +
-          '<div><label>Not</label><input id="ax-notes" value="' + esc(a.notes || '') + '" placeholder="İsteğe bağlı"></div></div>',
-        didOpen: bindSwatches,
-        preConfirm: function () {
-          var name = document.getElementById('ax-name').value.trim(); if (!name) { Swal.showValidationMessage('Ad zorunlu'); return false; }
-          var o = { name: name, color: pickedColor() || a.color, isActive: document.getElementById('ax-act').value === '1', notes: document.getElementById('ax-notes').value, val: parseFloat(document.getElementById('ax-val').value) || 0 };
-          if (cc) { o.creditLimit = parseFloat(document.getElementById('ax-limit').value) || 0; o.statementDay = document.getElementById('ax-stmt').value; o.dueDay = document.getElementById('ax-due').value; if (o.val > o.creditLimit && o.creditLimit > 0) { Swal.showValidationMessage('Borç limiti aşamaz'); return false; } }
-          return o;
-        }
-      }).then(function (r) {
-        if (r.isDenied) return confirmDelete(id);
-        if (r.isConfirmed && r.value) { var v = r.value; update(id, v); adjust(id, v.val); toast('✅ Güncellendi'); }
-        reopen(id)();
-      });
-    }
-
-    function openTransfer(fromId) {
-      var all = getAll().filter(function (a) { return a.isActive !== false; });
-      var src = all.filter(function (a) { return !isCC(a); });
-      if (src.length < 1 || all.length < 2) { Swal.fire({ icon: 'info', title: 'Hesap yetersiz', text: 'Transfer için en az 2 aktif hesap gerekli.' }); return; }
-      var so = src.map(function (a) { return '<option value="' + a.id + '"' + (a.id === fromId ? ' selected' : '') + '>' + esc(a.name) + ' · ' + fmtTL(a.currentBalance) + '</option>'; }).join('');
-      var to = function (ex) { return all.filter(function (a) { return a.id !== ex; }).map(function (a) { return '<option value="' + a.id + '">' + (isCC(a) ? '💳 ' : '') + esc(a.name) + (isCC(a) ? ' · borç ' + fmtTL(a.usedLimit) : ' · ' + fmtTL(a.currentBalance)) + '</option>'; }).join(''); };
-      Swal.fire({
-        title: 'Transfer', width: W, showCancelButton: true, confirmButtonText: 'Gönder', cancelButtonText: 'İptal', confirmButtonColor: '#0F2A5C',
-        html: '<div class="ax-f"><div><label>Gönderen hesap</label><select id="tr-from">' + so + '</select></div><div><label>Alıcı hesap</label><select id="tr-to"></select></div>' +
-          '<div><label>Tutar</label><input id="tr-amt" type="number" step="0.01" inputmode="decimal" placeholder="0,00"></div><div><label>Not</label><input id="tr-note" placeholder="İsteğe bağlı" maxlength="60"></div><div class="ax-info" id="tr-prev">Tutar girince önizleme görünür.</div></div>',
-        didOpen: function () {
-          var f = document.getElementById('tr-from'), t = document.getElementById('tr-to'), amt = document.getElementById('tr-amt'), pv = document.getElementById('tr-prev');
-          var fillTo = function () { var keep = t.value; t.innerHTML = to(f.value); if (keep) t.value = keep; if (!t.value) t.selectedIndex = 0; prev(); };
-          var prev = function () {
-            var A = getById(f.value), B = getById(t.value), v = parseFloat(amt.value) || 0; if (!A || !B || v <= 0) { pv.textContent = 'Tutar girince önizleme görünür.'; return; }
-            pv.innerHTML = esc(A.name) + ': <b>' + fmtTL(num(A.currentBalance) - v) + '</b><br>' + esc(B.name) + ': <b>' + (isCC(B) ? 'borç ' + fmtTL(num(B.usedLimit) - v) : fmtTL(num(B.currentBalance) + v)) + '</b>';
-          };
-          f.addEventListener('change', fillTo); t.addEventListener('change', prev); amt.addEventListener('input', prev); fillTo();
-        },
-        preConfirm: function () {
-          var f = document.getElementById('tr-from').value, t = document.getElementById('tr-to').value, v = parseFloat(document.getElementById('tr-amt').value) || 0;
-          if (!t) { Swal.showValidationMessage('Alıcı seç'); return false; } if (v <= 0) { Swal.showValidationMessage('Tutar gir'); return false; }
-          var A = getById(f), B = getById(t);
-          if (v > num(A.currentBalance) + .001) { Swal.showValidationMessage('Bakiye yetersiz (' + fmt2(A.currentBalance) + ')'); return false; }
-          if (isCC(B) && v > num(B.usedLimit) + .001) { Swal.showValidationMessage('Kart borcu ' + fmt2(B.usedLimit) + ', fazlası yatırılamaz'); return false; }
-          return { f: f, t: t, v: v, note: document.getElementById('tr-note').value.trim() };
-        }
-      }).then(function (r) {
-        if (r.isConfirmed && r.value) { var x = Accounts.transfer(r.value.f, r.value.t, r.value.v, { note: r.value.note }); if (x && x.ok) toast('✅ Transfer tamamlandı'); else if (!Swal.isVisible()) Swal.fire({ icon: 'warning', title: 'Yapılamadı', text: (x && x.error) || 'Hata' }); }
-        reopen(fromId || r.value && r.value.f)();
-      });
-    }
-
-    function openPay(cardId, fromId) {
-      var cards = getAll().filter(function (a) { return isCC(a) && a.isActive !== false && num(a.usedLimit) > 0; });
-      var src = getAll().filter(function (a) { return !isCC(a) && a.isActive !== false; });
-      if (!cards.length) { Swal.fire({ icon: 'info', title: 'Ödenecek borç yok', text: 'Borcu olan aktif kredi kartı bulunmuyor.' }); return; }
-      if (!src.length) { Swal.fire({ icon: 'info', title: 'Ödeyen hesap yok', text: 'Ödeme için banka/nakit/cüzdan hesabı gerekli.' }); return; }
-      var co = cards.map(function (a) { return '<option value="' + a.id + '"' + (a.id === cardId ? ' selected' : '') + '>💳 ' + esc(a.name) + ' · borç ' + fmtTL(a.usedLimit) + '</option>'; }).join('');
-      var so = src.map(function (a) { return '<option value="' + a.id + '"' + (a.id === fromId ? ' selected' : '') + '>' + esc(a.name) + ' · ' + fmtTL(a.currentBalance) + '</option>'; }).join('');
-      Swal.fire({
-        title: 'Kart Borcu Öde', width: W, showCancelButton: true, confirmButtonText: 'Ödemeyi Yap', cancelButtonText: 'İptal', confirmButtonColor: '#B45309',
-        html: '<div class="ax-f"><div><label>Ödenecek kart</label><select id="py-card">' + co + '</select></div><div><label>Ödeyen hesap</label><select id="py-from">' + so + '</select></div>' +
-          '<div><label>Tutar</label><input id="py-amt" type="number" step="0.01" inputmode="decimal" placeholder="0,00"><div class="ax-qa"><button type="button" id="py-all">Tüm borç</button><button type="button" id="py-half">Yarısı</button><button type="button" id="py-max">Bakiye kadar</button></div></div>' +
-          '<div><label>Not</label><input id="py-note" maxlength="60" placeholder="İsteğe bağlı"></div><div class="ax-info" id="py-prev"></div></div>',
-        didOpen: function () {
-          var c = document.getElementById('py-card'), f = document.getElementById('py-from'), amt = document.getElementById('py-amt'), pv = document.getElementById('py-prev');
-          var prev = function () {
-            var C = getById(c.value), A = getById(f.value), v = parseFloat(amt.value) || 0; if (!C || !A) return;
-            var base = '<b>' + esc(C.name) + '</b> borç: ' + fmtTL(C.usedLimit) + ' · limit ' + fmtTL(C.creditLimit) + '<br><b>' + esc(A.name) + '</b> bakiye: ' + fmtTL(A.currentBalance);
-            if (v > 0) base += '<hr style="border:0;border-top:1px dashed var(--border);margin:7px 0">➜ Kart borcu <b>' + fmtTL(Math.max(0, num(C.usedLimit) - v)) + '</b> (kalan limit <b class="pos">' + fmtTL(availableLimit(C) + v) + '</b>)<br>➜ Hesap bakiyesi <b class="' + (v > num(A.currentBalance) ? 'neg' : '') + '">' + fmtTL(num(A.currentBalance) - v) + '</b>';
-            pv.innerHTML = base;
-          };
-          document.getElementById('py-all').onclick = function () { amt.value = getById(c.value).usedLimit; prev(); };
-          document.getElementById('py-half').onclick = function () { amt.value = r2(getById(c.value).usedLimit / 2); prev(); };
-          document.getElementById('py-max').onclick = function () { amt.value = Math.min(num(getById(f.value).currentBalance), num(getById(c.value).usedLimit)); prev(); };
-          [c, f].forEach(function (x) { x.addEventListener('change', prev); }); amt.addEventListener('input', prev); prev();
-        },
-        preConfirm: function () {
-          var C = getById(document.getElementById('py-card').value), A = getById(document.getElementById('py-from').value), v = parseFloat(document.getElementById('py-amt').value) || 0;
-          if (v <= 0) { Swal.showValidationMessage('Tutar gir'); return false; }
-          if (v > num(C.usedLimit) + .001) { Swal.showValidationMessage('Tutar kart borcunu (' + fmt2(C.usedLimit) + ') aşıyor'); return false; }
-          if (v > num(A.currentBalance) + .001) { Swal.showValidationMessage('“' + A.name + '” bakiyesi yetersiz (' + fmt2(A.currentBalance) + ')'); return false; }
-          return { c: C.id, f: A.id, v: v, note: document.getElementById('py-note').value.trim() };
-        }
-      }).then(function (r) {
-        if (r.isConfirmed && r.value) { var x = Accounts.transfer(r.value.f, r.value.c, r.value.v, { kind: 'card_pay', note: r.value.note }); if (x && x.ok) toast('✅ Kart borcu ödendi: ' + fmt2(r.value.v)); else if (!Swal.isVisible()) Swal.fire({ icon: 'warning', title: 'Ödeme yapılamadı', text: (x && x.error) || 'Hata' }); }
-        var back = cardId || fromId; if (back) reopen(back)(); else refresh();
-      });
-    }
-
-    function confirmDelete(id) {
-      var a = getById(id); if (!a) return;
-      var left = isCC(a) ? num(a.usedLimit) : num(a.currentBalance);
-      return Swal.fire({ icon: 'warning', title: 'Hesap silinsin mi?', confirmButtonText: 'Sil', cancelButtonText: 'İptal', showCancelButton: true, confirmButtonColor: '#B91C1C',
-        html: '<div style="font-size:13px"><b>' + esc(a.name) + '</b> ve tüm hareket geçmişi silinecek.' + (left ? '<br><span style="color:#B45309">Hesapta ' + fmt2(left) + ' ' + (isCC(a) ? 'borç' : 'bakiye') + ' var.</span>' : '') + '<br><b style="color:#B91C1C">Bu işlem geri alınamaz.</b></div>' })
-        .then(function (c) { if (!c.isConfirmed) { reopen(id)(); return; } remove(id); refresh(); toast('🗑️ Hesap silindi'); });
-    }
-    function toast(m) { try { if (typeof showToast === 'function') showToast(m); } catch (e) {} }
-
-    /* ───────── PANEL KURULUMU ───────── */
-    if (!document.getElementById('accPanel')) {
-      var wrap = document.createElement('div');
-      wrap.innerHTML =
-        '<div id="accPanel"><div class="ax-head"><div class="ax-head-row"><div class="ax-head-ico"><i class="fas fa-wallet"></i></div><div class="ax-head-t"><div class="ax-head-title">Hesaplar ve Kartlar</div><div class="ax-head-sub" id="accHeadSub">Yükleniyor…</div></div><button class="ax-btn-add" onclick="Accounts.ui.openAdd()"><i class="fas fa-plus"></i> Ekle</button></div>' +
-        '<div class="ax-net"><small>Net varlık</small><b id="axNet">₺0,00</b></div></div>' +
-        '<div class="ax-sum" id="accSummary" style="display:none"></div>' +
-        '<div class="ax-bar" id="axBar" style="display:none"><div class="ax-chips" id="axChips"></div><div class="ax-seg" id="axSeg"></div></div>' +
-        '<div class="ax-search" id="axSearchWrap" style="display:none"><i class="fas fa-search"></i><input placeholder="Hesap ara…" oninput="Accounts.ui.setQ(this.value)"></div>' +
-        '<div id="accGrid" class="rail"></div></div>';
-      var headerEl = document.getElementById('app-header'), ow = document.getElementById('accPanelWrapper');
-      if (!ow) {
-        ow = document.createElement('div'); ow.id = 'accPanelWrapper';
-        ow.style.cssText = 'max-width:520px;margin:0 auto;padding:14px 14px 0;padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right));';
-        if (headerEl && headerEl.parentNode) headerEl.parentNode.insertBefore(ow, headerEl.nextSibling); else document.body.insertBefore(ow, document.body.firstChild);
+    const spend = a => {                              // para çıkışı / harcama
+      if (isCC(a)) {
+        const lim = num(a.creditLimit), used = num(a.usedLimit), free = r2(lim - used);
+        if (lim <= 0) return `“${a.name}” kartında limit tanımlı değil. Hesaplar → karta dokun → Düzenle → Kredi Limiti gir.`;
+        if (amt > free + 0.001) return `“${a.name}” limiti yetersiz. Kalan limit: ${fmt(free)} · İşlem: ${fmt(amt)}.`;
+        ch.push({ id:a.id, field:'usedLimit', delta:amt });
+      } else {
+        const bal = num(a.currentBalance);
+        if (amt > bal + 0.001) return `“${a.name}” bakiyesi yetersiz. Bakiye: ${fmt(bal)} · İşlem: ${fmt(amt)}.`;
+        ch.push({ id:a.id, field:'currentBalance', delta:-amt });
       }
-      ow.appendChild(wrap.firstElementChild);
-    }
-
-    var timer = null;
-    function refresh() {
-      renderCards();
-      if (M.open && document.getElementById('axDetail') && getById(M.id)) { try { drawDetail(); } catch (e) {} }
-    }
-    Accounts.ui = {
-      render: renderCards, refresh: refresh,
-      openAdd: openAdd, openDetail: openDetail, openEdit: openDetail, openUpdateForm: openUpdateForm, openTransfer: openTransfer, openPay: openPay, confirmDelete: confirmDelete,
-      setFilter: function (f) { setPref({ filter: f }); renderCards(); }, setView: function (v) { setPref({ view: v }); renderCards(); },
-      setQ: function (v) { Q = String(v || '').toLowerCase().trim(); renderCards(); },
-      setPeriod: function (d) { M.period = d; M.page = 1; document.querySelectorAll('#axPer .ax-chip').forEach(function (c, i) { c.classList.toggle('on', [30, 90, 0][i] === d); }); drawStats(); drawMoves(); },
-      setMvFilter: function (f) { M.filter = f; M.page = 1; document.querySelectorAll('#axFil .ax-chip').forEach(function (c, i) { c.classList.toggle('on', ['all', 'in', 'out', 'xfer'][i] === f); }); drawMoves(); },
-      setMvQ: function (v) { M.q = v; M.page = 1; drawMoves(); },
-      setPage: function (p) { M.page = p; drawMoves(); }
+      return null;
     };
-    ['accounts:updated', 'balance:updated', 'tx:applied'].forEach(function (n) {
-      window.addEventListener(n, function () { clearTimeout(timer); timer = setTimeout(refresh, 80); });
-    });
-    refresh();
-
-    /* Panel yalnızca İşlemler sayfasında görünür */
-    function isIslemlerPage() {
-      var active = document.querySelector('.nav-btn.active');
-      if (active) { var pg = active.getAttribute('data-page') || ''; if (pg.indexOf('islem') !== -1) return true; }
-      var tt = document.getElementById('page-title'); return !!tt && /i(ş|s)lem/i.test(tt.textContent || '');
-    }
-    function syncVis() { var w = document.getElementById('accPanelWrapper'); if (w) w.style.display = isIslemlerPage() ? '' : 'none'; }
-    if (window._accVisObs) window._accVisObs.disconnect();
-    window._accVisObs = new MutationObserver(syncVis);
-    window._accVisObs.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class'] });
-    var tw = document.getElementById('page-title'); if (tw) window._accVisObs.observe(tw, { childList: true, characterData: true, subtree: true });
-    syncVis();
-
-    /* Form entegrasyonu için köprü (eski API ile aynı) */
-    window.AccountsBridge = {
-      list: function () { return Accounts.getAll().filter(function (a) { return a.isActive !== false; }); },
-      buildOptions: function (selectedId) {
-        var l = this.list(); if (!l.length) return '<option value="">Hesap yok - önce hesap ekle</option>';
-        return '<option value="">- Hesap Seç -</option>' + l.map(function (a) {
-          var label = esc(a.name) + (isCC(a) ? ' (KK - Kalan: ' + availableLimit(a).toLocaleString('tr-TR', { maximumFractionDigits: 0 }) + ' TL)' : ' (' + num(a.currentBalance).toLocaleString('tr-TR', { maximumFractionDigits: 0 }) + ' TL)');
-          return '<option value="' + a.id + '"' + (a.id === selectedId ? ' selected' : '') + '>' + label + '</option>';
-        }).join('');
-      },
-      apply: function (accountId, amount, txType) {
-        if (!accountId) return false;
-        Accounts.apply(accountId, amount, (txType === 'gelir' || txType === 'income') ? 'income' : 'expense');
-        refresh(); return true;
+    const receive = a => {                            // para girişi / borç ödenmesi
+      if (isCC(a)) {
+        const used = num(a.usedLimit);
+        if (amt > used + 0.001) return `“${a.name}” kartının borcu ${fmt(used)}. ${fmt(amt)} yatırılamaz (en fazla ${fmt(used)}).`;
+        ch.push({ id:a.id, field:'usedLimit', delta:-amt });
+      } else {
+        ch.push({ id:a.id, field:'currentBalance', delta:amt });
       }
+      return null;
     };
-    console.log('[BANK] v2.0 hazır');
+
+    let err = null;
+    if (o.tip === 'gelir') {
+      err = receive(A);
+    } else if (o.toAccountId || o.tip === 'transfer') {
+      const B = accs.find(a => a.id === o.toAccountId);
+      if (!B)                               err = 'Hedef hesap bulunamadı.';
+      else if (B.id === A.id)               err = 'Aynı hesaba aktarım yapılamaz.';
+      else if (B.isActive === false)        err = `“${B.name}” pasif bir hesap.`;
+      else if (o.tip === 'gider' && isCC(A))err = 'Kredi kartı borcu başka bir kredi kartıyla ödenemez. Ödeyen hesap olarak banka/nakit seç.';
+      else if (o.tip === 'gider' && !isCC(B)) err = 'Ödenecek hesap bir kredi kartı olmalı.';
+      else err = spend(A) || receive(B);
+    } else {
+      err = spend(A);
+    }
+    return err ? { ok:false, msg:err } : { ok:true, changes:ch, amount:amt };
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initBank); else initBank();
+
+  function applyChanges(accs, changes){
+    changes.forEach(c => {
+      const a = accs.find(x => x.id === c.id); if (!a) return;
+      a[c.field] = r2(num(a[c.field]) + c.delta);
+      if (c.field === 'usedLimit' && a.usedLimit < 0) a.usedLimit = 0;
+    });
+  }
+  const undoChanges = (accs, changes) => applyChanges(accs, changes.map(c => ({ id:c.id, field:c.field, delta:-c.delta })));
+
+  // Hesap listesinde kural ihlali var mı? (eksi bakiye / limit aşımı)
+  function violation(accs, ids){
+    for (const id of ids) {
+      const a = accs.find(x => x.id === id); if (!a) continue;
+      if (isCC(a)) {
+        const lim = num(a.creditLimit), used = num(a.usedLimit);
+        if (lim > 0 && used > lim + 0.001) return `“${a.name}” kart limiti aşılır (kullanılan ${fmt(used)} / limit ${fmt(lim)}).`;
+      } else if (num(a.currentBalance) < -0.001) {
+        return `“${a.name}” bakiyesi eksiye düşer (${fmt(a.currentBalance)}).`;
+      }
+    }
+    return null;
+  }
+  // %80+ dolu kart / sıfırlanan bakiye uyarıları (engellemez, bilgi verir)
+  function warnsFor(accs, changes){
+    const out = [], seen = new Set();
+    changes.forEach(c => {
+      if (seen.has(c.id)) return; seen.add(c.id);
+      const a = accs.find(x => x.id === c.id); if (!a) return;
+      if (isCC(a)) {
+        const lim = num(a.creditLimit), used = num(a.usedLimit);
+        if (lim > 0 && used / lim >= 0.8 && c.delta > 0) out.push(`💳 “${a.name}” limitinin %${Math.round(used/lim*100)}’i doldu · Kalan ${fmt(lim-used)}`);
+      } else if (num(a.currentBalance) <= 0.001 && c.delta < 0) {
+        out.push(`💰 “${a.name}” bakiyesi sıfırlandı`);
+      }
+    });
+    return out;
+  }
+  const entryChanges = e => e.changes || (e.field ? [{ id:e.accountId, field:e.field, delta:r2(num(e.after) - num(e.before)) }] : []); // v3.4 kayıtları ile uyum
+  const entryOpts    = e => ({ tip:e.tip, accountId:e.accountId, toAccountId:e.toAccountId || '', amount:e.amount });
+    /* ═════════ BLOK 2 · UYGULA / GERİ AL / DÜZENLE ═════════ */
+  function applyTx(txId, o){
+    const accs = readAccs(), p = plan(accs, o);
+    if (!p.ok) return p;
+    applyChanges(accs, p.changes); writeAccs(accs);
+    const log = readLog();
+    log[txId] = { tip:o.tip, amount:p.amount, accountId:o.accountId, toAccountId:o.toAccountId || '', changes:p.changes, ts:Date.now() };
+    writeLog(log);
+    refreshUI();
+    return { ok:true, changes:p.changes, warns:warnsFor(accs, p.changes) };
+  }
+
+  function revertTx(txId, toTrash){
+    const log = readLog(), e = log[txId]; if (!e) return false;
+    const accs = readAccs();
+    undoChanges(accs, entryChanges(e)); writeAccs(accs);        // DELTA geri alma: sonraki işlemler bozulmaz
+    delete log[txId]; writeLog(log);
+    if (toTrash) { const t = rd(LS_TRASH, {}); t[txId] = { entry:e, ts:Date.now() }; wr(LS_TRASH, t); }
+    refreshUI();
+    return true;
+  }
+
+  // "Sil → Geri Al" sonrası işlem state'e geri dönerse hesap etkisini de geri yükle
+  function reconcileTrash(){
+    const tr = rd(LS_TRASH, {}), ids = Object.keys(tr); if (!ids.length) return;
+    const st = getState(), now = Date.now(); let changed = false;
+    ids.forEach(id => {
+      const t = tr[id];
+      if (now - t.ts > 15*60*1000) { delete tr[id]; changed = true; return; }
+      const exists = st && ((st.gelirler||[]).some(x => String(x.id) === id) || (st.giderler||[]).some(x => String(x.id) === id));
+      if (exists) {
+        delete tr[id]; changed = true;
+        const r = applyTx(id, entryOpts(t.entry));
+        toast(r.ok ? '↩️ Hesap bakiyesi de geri yüklendi' : '⚠️ Hesaba işlenemedi: ' + r.msg);
+      }
+    });
+    if (changed) wr(LS_TRASH, tr);
+  }
+
+  // Düzenleme: eski etkiyi geri al + yeni tutarı uygula (kuralları yeniden denetle)
+  function reapply(accs, entry, newAmt){
+    const sim = clone(accs), oldCh = entryChanges(entry);
+    undoChanges(sim, oldCh);
+    const p = plan(sim, Object.assign(entryOpts(entry), { amount:newAmt }));
+    if (!p.ok) return p;
+    applyChanges(sim, p.changes);
+    const v = violation(sim, [...new Set([...oldCh.map(c => c.id), ...p.changes.map(c => c.id)])]);
+    return v ? { ok:false, msg:v } : { ok:true, accs:sim, changes:p.changes, amount:p.amount };
+  }
+  // Silme ön kontrolü: silince bir hesap eksiye düşer mi / limit aşar mı?
+  function dryRevert(entry){
+    const sim = clone(readAccs()), ch = entryChanges(entry);
+    undoChanges(sim, ch);
+    return violation(sim, [...new Set(ch.map(c => c.id))]);
+  }
+    /* ═════════ BLOK 3 · FORM + ANLIK GÖRSEL GÜNCELLEME ═════════ */
+  const LABEL_HESAP = '💳 Hesap <span style="color:var(--text3);font-weight:400;">(opsiyonel)</span>';
+
+  function readFormAmount(tip, kat){
+    if (tip === 'gider' && (kat === 'Araç Yakıt' || kat === 'Akaryakıt')) {
+      const ft = App._fuelTipCurrent || 'benzin', g = id => parseFloat($(id)?.value) || 0;
+      const b = (ft === 'benzin' || ft === 'her-ikisi') ? g('fuelBenzinLitre') * g('fuelBenzinFiyat') : 0;
+      const l = (ft === 'lpg'    || ft === 'her-ikisi') ? g('fuelLpgLitre')    * g('fuelLpgFiyat')    : 0;
+      return r2(b + l);
+    }
+    return r2(parseFloat($('islemMiktar')?.value) || 0);
+  }
+  function formCtx(){
+    const tip = $('islemTipHidden')?.value || App._islemTip || 'gelir';
+    const kat = $('islemKategori')?.value || '';
+    const toId = (tip === 'gider' && kat === CARD_CAT) ? ($('islemHedefKart')?.value || '') : '';
+    return { tip, kat, accId:$('islemHesap')?.value || '', toId };
+  }
+
+  const accOptions = () => '<option value="">— Hesap seçilmedi —</option>' + activeAccs().map(a =>
+    `<option value="${esc(a.id)}">${isCC(a) ? '💳' : '💰'} ${esc(a.name || 'Hesap')} · ${isCC(a) ? 'Kalan limit: ' : 'Bakiye: '}${fmt(getBal(a))}</option>`).join('');
+  const cardOptions = () => '<option value="">— Kart ödemesi değil (normal gider) —</option>' + activeAccs().filter(isCC).map(a =>
+    `<option value="${esc(a.id)}" ${num(a.usedLimit) <= 0 ? 'disabled' : ''}>💳 ${esc(a.name)} · Borç: ${fmt(a.usedLimit)} / Limit: ${fmt(a.creditLimit)}</option>`).join('');
+
+  function injectSelector(){
+    if ($('islemHesapGroup')) return;
+    const anchor = $('islemMiktarGroup'); if (!anchor || !anchor.parentNode) return;
+    const accs = activeAccs();
+    const g = document.createElement('div'); g.className = 'form-group'; g.id = 'islemHesapGroup';
+    if (!accs.length) {
+      g.innerHTML = `<div class="alert alert-warning" style="margin:0;padding:10px 12px;font-size:12px;"><i class="fas fa-info-circle"></i><span>Hesap yok — Hesaplar panelinden ekleyin.</span></div>`;
+      anchor.parentNode.insertBefore(g, anchor); return;
+    }
+    g.innerHTML = `<label class="form-label" id="islemHesapLabel">${LABEL_HESAP}</label>
+      <select id="islemHesap" class="form-select">${accOptions()}</select>
+      <div id="islemHesapPreview" style="font-size:11.5px;color:var(--text3);margin-top:6px;padding:8px 10px;background:var(--surface2);border-radius:8px;display:none;line-height:1.5;"></div>`;
+    const h = document.createElement('div'); h.className = 'form-group'; h.id = 'islemHedefGroup'; h.style.display = 'none';
+    h.innerHTML = `<label class="form-label">🎯 Ödenecek Kredi Kartı</label><select id="islemHedefKart" class="form-select">${cardOptions()}</select>`;
+    anchor.parentNode.insertBefore(g, anchor); anchor.parentNode.insertBefore(h, anchor);
+
+    const sel = $('islemHesap'), last = localStorage.getItem(LS_LAST);
+    if (last && [...sel.options].some(o => o.value === last)) sel.value = last;
+    sel.addEventListener('change', e => { try { localStorage.setItem(LS_LAST, e.target.value); } catch(_){} updatePreview(); });
+    $('islemHedefKart').addEventListener('change', updatePreview);
+    $('islemMiktar')?.addEventListener('input', updatePreview);
+    syncTargetVisibility(); updatePreview();
+  }
+
+  function syncTargetVisibility(){
+    const g = $('islemHedefGroup'); if (!g) return;
+    const { tip, kat } = formCtx();
+    const on = tip === 'gider' && kat === CARD_CAT && activeAccs().some(isCC);
+    g.style.display = on ? '' : 'none';
+    if (!on && $('islemHedefKart')) $('islemHedefKart').value = '';
+    const lab = $('islemHesapLabel'); if (lab) lab.innerHTML = on ? '💳 Ödeyen Hesap' : LABEL_HESAP;
+  }
+
+  function updatePreview(){
+    const sel = $('islemHesap'), prev = $('islemHesapPreview'); if (!sel || !prev) return;
+    const accs = readAccs(), a = accs.find(x => x.id === sel.value);
+    if (!a) { prev.style.display = 'none'; return; }
+    const { tip, kat, toId } = formCtx();
+    let html = isCC(a)
+      ? `📊 Kullanılan <b>${fmt(a.usedLimit)}</b> / Limit ${fmt(a.creditLimit)} · Kalan <b style="color:var(--accent);">${fmt(getBal(a))}</b>`
+      : `💰 Güncel Bakiye <b style="color:var(--primary);">${fmt(a.currentBalance)}</b>`;
+    const amt = readFormAmount(tip, kat);
+    if (amt > 0) {
+      const p = plan(accs, { tip, accountId:a.id, toAccountId:toId, amount:amt });
+      if (!p.ok) html += `<div style="color:var(--danger);font-weight:700;margin-top:4px;">⛔ ${esc(p.msg)}</div>`;
+      else {
+        const sim = clone(accs); applyChanges(sim, p.changes);
+        html += `<div style="margin-top:4px;">➜ İşlem sonrası ${isCC(a) ? 'kalan limit' : 'bakiye'}: <b>${fmt(getBal(sim.find(x => x.id === a.id)))}</b>`;
+        if (toId) html += ` · Kart borcu: <b>${fmt(sim.find(x => x.id === toId)?.usedLimit)}</b>`;
+        html += '</div>';
+      }
+    }
+    prev.innerHTML = html; prev.style.display = 'block';
+  }
+
+  // Seçenekleri ve önizlemeyi depodaki GÜNCEL veriyle yeniler (seçimi korur)
+  function updateSelector(){
+    if (!$('islemMiktarGroup')) return;
+    if ($('islemHesapGroup') && !$('islemHesap') && activeAccs().length) { $('islemHesapGroup').remove(); $('islemHedefGroup')?.remove(); }
+    if (!$('islemHesapGroup')) { injectSelector(); return; }
+    [['islemHesap', accOptions], ['islemHedefKart', cardOptions]].forEach(([id, build]) => {
+      const el = $(id); if (!el) return;
+      const keep = el.value; el.innerHTML = build();
+      if (keep && [...el.options].some(o => o.value === keep && !o.disabled)) el.value = keep;
+    });
+    syncTargetVisibility(); updatePreview();
+  }
+
+  let lastHealth = '';
+  function healthCheck(){
+    const issues = [];
+    readAccs().forEach(a => { if (a.isActive === false) return; const v = violation([a], [a.id]); if (v) issues.push(v); });
+    const sig = issues.join('|');
+    if (sig && sig !== lastHealth) toast('⚠️ ' + issues[0] + (issues.length > 1 ? ` (+${issues.length-1} uyarı daha)` : ''));
+    lastHealth = sig;
+  }
+  const liveSync = () => { updateSelector(); healthCheck(); };
+
+  let inRefresh = false;
+  function refreshUI(){
+    if (inRefresh) return; inRefresh = true;
+    try {
+      const A = window.Accounts;
+      if (A && A.ui && typeof A.ui.refresh === 'function') A.ui.refresh();   // Hesaplar panelindeki kartlar ANINDA yeniden çizilir
+      liveSync();
+      ['accounts:updated','balance:updated','tx:applied'].forEach(n => { try { window.dispatchEvent(new CustomEvent(n, { detail:{ ts:Date.now() } })); } catch(e){} });
+    } finally { inRefresh = false; }
+  }
+    /* ═════════ BLOK 4 · WRAPPER'LAR (App / CRUD / Accounts) ═════════ */
+  let pending = null;   // submitIslem → CRUD.islemEkle arasında hesap bilgisini taşır
+
+  // 4a — Form render olunca seçiciyi ekle
+  if (typeof App.renderIslemler === 'function' && App.renderIslemler.__wrappedBy !== MARK) {
+    const o = App.renderIslemler;
+    App.renderIslemler = async function(){ const r = await o.apply(this, arguments); setTimeout(injectSelector, 0); return r; };
+    App.renderIslemler.__wrappedBy = MARK;
+  }
+  // 4b — Kategori/Tip değişince kart-hedef alanı + önizleme
+  ['onKategoriChange', '_updateFuelPreview'].forEach(name => {
+    if (typeof App[name] === 'function' && App[name].__wrappedBy !== MARK) {
+      const o = App[name];
+      App[name] = function(){ const r = o.apply(this, arguments); try { syncTargetVisibility(); updatePreview(); } catch(e){} return r; };
+      App[name].__wrappedBy = MARK;
+    }
+  });
+  // 4c — Kaydet: ÖNCE doğrula (engelle), sonra CRUD'a hesap bilgisini taşı
+  if (typeof App.submitIslem === 'function' && App.submitIslem.__wrappedBy !== MARK) {
+    const o = App.submitIslem;
+    App.submitIslem = async function(){
+      const c = formCtx();
+      if (c.toId && !c.accId) { blockSwal('Kartı hangi hesaptan ödüyorsun? “Ödeyen Hesap” seç.'); return; }
+      if (c.accId) {
+        const amt = readFormAmount(c.tip, c.kat);
+        if (amt > 0) {
+          const p = plan(readAccs(), { tip:c.tip, accountId:c.accId, toAccountId:c.toId, amount:amt });
+          if (!p.ok) { blockSwal(p.msg); return; }        // kayıt YAPILMAZ, form dolu kalır
+        }
+      }
+      pending = c.accId ? { accId:c.accId, toId:c.toId, tip:c.tip } : null;
+      try { return await o.apply(this, arguments); }
+      finally { pending = null; setTimeout(updatePreview, 50); }
+    };
+    App.submitIslem.__wrappedBy = MARK;
+  }
+  // 4d — Silmeden önce: silince eksiye düşer mi?
+  if (typeof App.deleteIslem === 'function' && App.deleteIslem.__wrappedBy !== MARK) {
+    const o = App.deleteIslem;
+    App.deleteIslem = async function(id){
+      const e = readLog()[id];
+      if (e) { const v = dryRevert(e); if (v) { blockSwal('Bu işlem silinirse: ' + v + ' Önce hesabı düzeltin.'); return; } }
+      return o.apply(this, arguments);
+    };
+    App.deleteIslem.__wrappedBy = MARK;
+  }
+  // 4e — Düzenle: CRUD.islemGuncelle engellerse sessizce çık
+  if (typeof App.editIslem === 'function' && App.editIslem.__wrappedBy !== MARK) {
+    const o = App.editIslem;
+    App.editIslem = async function(){ try { return await o.apply(this, arguments); } catch(e){ if (e && e.__txBlocked) return; throw e; } };
+    App.editIslem.__wrappedBy = MARK;
+  }
+  // 4f — Liste yenilenince (Geri Al dahil) çöp kutusunu uzlaştır
+  if (typeof App.renderIslemList === 'function' && App.renderIslemList.__wrappedBy !== MARK) {
+    const o = App.renderIslemList;
+    App.renderIslemList = async function(){ const r = await o.apply(this, arguments); try { reconcileTrash(); } catch(e){} return r; };
+    App.renderIslemList.__wrappedBy = MARK;
+  }
+  // 4g — İşlem detayı: hesap bilgisi kartı
+  if (typeof App.showTransactionDetail === 'function' && App.showTransactionDetail.__wrappedBy !== MARK) {
+    const o = App.showTransactionDetail;
+    App.showTransactionDetail = async function(id){
+      const r = await o.apply(this, arguments);
+      setTimeout(() => {
+        const e = readLog()[id]; if (!e) return;
+        const html = document.querySelector('.swal2-popup .swal2-html-container');
+        if (!html || html.querySelector('.tx-account-info')) return;
+        const accs = readAccs(), A = accs.find(a => a.id === e.accountId), B = accs.find(a => a.id === e.toAccountId);
+        if (!A) return;
+        const meta = a => isCC(a) ? `Kullanılan ${fmt(a.usedLimit)} / Limit ${fmt(a.creditLimit)} · Kalan ${fmt(getBal(a))}` : `Bakiye ${fmt(a.currentBalance)}`;
+        const card = document.createElement('div'); card.className = 'tx-account-info';
+        card.style.cssText = 'margin:0 0 12px;padding:11px 13px;background:var(--primary-light);border-radius:10px;border:1.5px solid var(--primary);text-align:left;';
+        card.innerHTML = `<div style="font-size:10px;color:var(--primary);font-weight:700;text-transform:uppercase;">${B ? 'Kart ödemesi' : 'Bu işlemin hesabı'}</div>
+          <div style="font-weight:800;font-size:13.5px;color:var(--primary);">${isCC(A)?'💳':'💰'} ${esc(A.name)}</div><div style="font-size:10.5px;color:var(--text3);margin-top:2px;">${meta(A)}</div>
+          ${B ? `<div style="font-weight:800;font-size:13.5px;color:var(--primary);margin-top:8px;">➜ 💳 ${esc(B.name)}</div><div style="font-size:10.5px;color:var(--text3);margin-top:2px;">${meta(B)}</div>` : ''}`;
+        html.insertBefore(card, html.firstChild);
+      }, 25);
+      return r;
+    };
+    App.showTransactionDetail.__wrappedBy = MARK;
+  }
+
+  // 4h — CRUD: asıl veri kapısı (id'yi doğrudan buradan alıyoruz)
+  if (CRUD.islemEkle.__wrappedBy !== MARK) {
+    const o = CRUD.islemEkle;
+    CRUD.islemEkle = async function(tip, miktar){
+      const pd = pending; pending = null;
+      const opts = pd ? { tip, accountId:pd.accId, toAccountId:pd.toId, amount:miktar } : null;
+      if (opts) { const p = plan(readAccs(), opts); if (!p.ok) { blockSwal(p.msg); throw blocked(p.msg); } }
+      const item = await o.apply(this, arguments);
+      if (opts && item) {
+        const r = applyTx(item.id, opts);
+        if (r.ok) r.warns.forEach(toast); else console.warn('[TxBridge] hesaba işlenemedi:', r.msg);
+      }
+      return item;
+    };
+    CRUD.islemEkle.__wrappedBy = MARK;
+  }
+  if (CRUD.islemSil.__wrappedBy !== MARK) {
+    const o = CRUD.islemSil;
+    CRUD.islemSil = async function(id){ const r = await o.apply(this, arguments); revertTx(id, true); return r; };
+    CRUD.islemSil.__wrappedBy = MARK;
+  }
+  if (CRUD.islemGuncelle.__wrappedBy !== MARK) {
+    const o = CRUD.islemGuncelle;
+    CRUD.islemGuncelle = async function(id, tip, upd){
+      const e = readLog()[id];
+      if (!e) return o.apply(this, arguments);
+      const newAmt = (upd && upd.miktar != null && !isNaN(upd.miktar)) ? num(upd.miktar) : e.amount;
+      const pre = reapply(readAccs(), e, newAmt);
+      if (!pre.ok) { blockSwal(pre.msg); throw blocked(pre.msg); }
+      const res = await o.apply(this, arguments);
+      if (res === false) return res;
+      const fin = reapply(readAccs(), e, newAmt);
+      if (fin.ok) {
+        writeAccs(fin.accs);
+        const l = readLog(); l[id] = Object.assign({}, e, { amount:fin.amount, changes:fin.changes, ts:Date.now() }); writeLog(l);
+        refreshUI(); warnsFor(fin.accs, fin.changes).forEach(toast);
+      }
+      return res;
+    };
+    CRUD.islemGuncelle.__wrappedBy = MARK;
+  }
+
+  // 4i — Accounts (Hesaplar paneli) DOMContentLoaded'da kurulur → hazır olana kadar bekle
+  function patchAccounts(){
+    const A = window.Accounts;
+    if (!A || !A.ui || typeof A.ui.refresh !== 'function' || typeof A.transfer !== 'function') return false;
+    if (A.__tx35) return true;
+    A.__tx35 = true;
+    const oT = A.transfer;
+    A.transfer = function(fromId, toId, amount){          // Hesaplar → Transfer butonu
+      const p = plan(readAccs(), { tip:'transfer', accountId:fromId, toAccountId:toId, amount });
+      if (!p.ok) { blockSwal(p.msg); return { ok:false, error:p.msg }; }
+      const r = oT.apply(this, arguments);
+      if (r && r.ok) warnsFor(readAccs(), p.changes).forEach(toast);
+      return r;
+    };
+    const oR = A.ui.refresh;                              // panelde limit/bakiye düzenlenince form anında güncellensin
+    A.ui.refresh = function(){ const r = oR.apply(this, arguments); if (!inRefresh) { try { liveSync(); } catch(e){} } return r; };
+    console.log('[TxBridge] 🔗 Accounts bağlandı (transfer + refresh)');
+    return true;
+  }
+  (function wait(n){ if (patchAccounts()) return; if (n > 0) setTimeout(() => wait(n-1), 200); else console.warn('[TxBridge] ⚠️ Accounts bulunamadı'); })(50);
+    /* ═════════ BLOK 5 · API + inspect() + test() ═════════ */
+  function inspect(showUI){
+    const accs = readAccs(), log = readLog(), st = getState(), rep = { sorun:[], bilgi:[] };
+    const fmtTL = n => '\u20BA' + (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits:2 });
+    console.log('%c═══ TXBRIDGE v3.5 INSPECT ═══', 'color:#0F2A5C;font-weight:bold;font-size:14px');
+    console.table(accs.map(a => ({ ad:a.name, tur:a.type, aktif:a.isActive !== false, bakiye:isCC(a) ? '-' : a.currentBalance, limit:isCC(a) ? a.creditLimit : '-', kullanilan:isCC(a) ? a.usedLimit : '-', kalan:getBal(a) })));
+    // 1) state erişimi
+    if (!st) rep.sorun.push('state okunamıyor (işlem id eşleşmesi çalışmaz)'); else rep.bilgi.push(`state OK · ${st.gelirler.length} gelir / ${st.giderler.length} gider`);
+    // 2) kural ihlalleri
+    const v = violation(accs.filter(a => a.isActive !== false), accs.map(a => a.id)); if (v) rep.sorun.push(v);
+    // 3) DOM ↔ depo karşılaştırması (Hesaplar paneli)
+    const cards = [...document.querySelectorAll('#accGrid .acc-card')];
+    if (!cards.length && accs.length) rep.sorun.push('Panel kartları DOM’da yok (Hesaplar paneli çizilmemiş)');
+    accs.forEach(a => {
+      const el = cards.find(c => (c.querySelector('.acc-card-name')?.textContent || '').trim().startsWith(a.name)); if (!el) return;
+      const shown = (el.querySelector('.acc-card-balance-val')?.textContent || '').replace(/\s/g, '');
+      const want  = fmtTL(Math.abs(isCC(a) ? num(a.usedLimit) : num(a.currentBalance))).replace(/\s/g, '');
+      if (shown !== want) rep.sorun.push(`DOM uyuşmuyor: “${a.name}” ekranda ${shown}, depoda ${want}`);
+    });
+    // 4) log ↔ state
+    const inState = id => st && ((st.gelirler||[]).some(x => String(x.id) === id) || (st.giderler||[]).some(x => String(x.id) === id) || Object.values(st.archives||{}).some(ar => [...(ar.gelirler||[]), ...(ar.giderler||[])].some(x => String(x.id) === id)));
+    const orphan = Object.keys(log).filter(id => !inState(id));
+    if (orphan.length) rep.sorun.push(`${orphan.length} yetim işlem kaydı (işlem silinmiş ama hesap etkisi duruyor): ${orphan.slice(0,3).join(', ')}`);
+    rep.bilgi.push(`${Object.keys(log).length} hesaba bağlı işlem · çöp kutusu: ${Object.keys(rd(LS_TRASH, {})).length}`);
+    // 5) wrapper işaretleri
+    rep.wrappers = { submit:App.submitIslem?.__wrappedBy, delete:App.deleteIslem?.__wrappedBy, edit:App.editIslem?.__wrappedBy, list:App.renderIslemList?.__wrappedBy, crudEkle:CRUD.islemEkle?.__wrappedBy, crudSil:CRUD.islemSil?.__wrappedBy, crudGuncelle:CRUD.islemGuncelle?.__wrappedBy, accounts:!!window.Accounts?.__tx35 };
+    Object.entries(rep.wrappers).forEach(([k, val]) => { if (!val) rep.sorun.push(`wrapper kurulmamış: ${k}`); });
+    rep.selector = !!$('islemHesap'); rep.sayfa = App.currentPage;
+    console.log(rep.sorun.length ? '%c❌ ' + rep.sorun.length + ' SORUN' : '%c✅ SORUN YOK', rep.sorun.length ? 'color:#B91C1C;font-weight:bold' : 'color:#047857;font-weight:bold');
+    rep.sorun.forEach(s => console.warn(' •', s)); rep.bilgi.forEach(s => console.log(' ℹ️', s)); console.log('wrappers:', rep.wrappers);
+    if (showUI) Swal.fire({ icon:rep.sorun.length ? 'warning' : 'success', title:rep.sorun.length ? `${rep.sorun.length} sorun` : 'Sorun yok', width:Math.min(520, window.innerWidth-24), confirmButtonText:'Kapat',
+      html:`<div style="text-align:left;font-size:12.5px;line-height:1.7;">${rep.sorun.map(s => `<div style="color:#B91C1C;">• ${esc(s)}</div>`).join('')}${rep.bilgi.map(s => `<div style="color:#475569;">ℹ️ ${esc(s)}</div>`).join('')}<div style="margin-top:6px;color:#475569;">Sayfa: ${esc(rep.sayfa)} · seçici: ${rep.selector ? 'var' : 'yok'}</div></div>` });
+    return rep;
+  }
+
+  // test(): gerçek verilere DOKUNMAZ — bellekte sahte hesaplarla kuralları sınar
+  function test(showUI){
+    const T = { pass:0, fail:0, rows:[] };
+    const ok = (c, m) => { c ? T.pass++ : T.fail++; T.rows.push((c ? '✅ ' : '❌ ') + m); console[c ? 'log' : 'error']((c ? '✅ ' : '❌ ') + m); };
+    const mk = () => [
+      { id:'b1', name:'A Banka', type:'bank', currentBalance:1000, isActive:true },
+      { id:'b2', name:'B Banka', type:'bank', currentBalance:0, isActive:true },
+      { id:'k1', name:'B Kart',  type:'credit_card', creditLimit:5000, usedLimit:4800, isActive:true },
+      { id:'k0', name:'Limitsiz', type:'credit_card', creditLimit:0, usedLimit:0, isActive:true }
+    ];
+    let a = mk(), p;
+    p = plan(a, { tip:'gider', accountId:'b1', amount:1500 }); ok(!p.ok, 'Bakiyeden fazla gider ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'b1', amount:400 });  ok(p.ok, 'Bakiye içinde gider geçer'); applyChanges(a, p.changes); ok(a[0].currentBalance === 600, 'Gider sonrası bakiye 600');
+    p = plan(a, { tip:'gider', accountId:'k1', amount:300 });  ok(!p.ok, 'Kart limitini aşan harcama ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'k1', amount:200 });  ok(p.ok, 'Kalan limit kadar harcama geçer'); applyChanges(a, p.changes); ok(a[2].usedLimit === 5000, 'Kart limiti tam doldu');
+    p = plan(a, { tip:'gider', accountId:'k0', amount:1 });    ok(!p.ok, 'Limit tanımsız kart ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'b1', toAccountId:'k1', amount:700 }); ok(!p.ok, 'Ödeyen hesapta yetmeyen kart ödemesi ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'b1', toAccountId:'k1', amount:500 }); ok(p.ok, 'A banka → B kart ödemesi geçer'); applyChanges(a, p.changes);
+    ok(a[0].currentBalance === 100 && a[2].usedLimit === 4500, 'Ödeyenden düştü (100), karta işlendi (borç 4500)');
+    p = plan(a, { tip:'gider', accountId:'b1', toAccountId:'k1', amount:50 });  ok(p.ok, 'Kısmi kart ödemesi geçer');
+    p = plan(a, { tip:'gider', accountId:'b1', toAccountId:'b2', amount:10 });  ok(!p.ok, 'Gider ile banka→banka kart-dışı hedef ENGELLENDİ');
+    p = plan(a, { tip:'gider', accountId:'k1', toAccountId:'k0', amount:10 });  ok(!p.ok, 'Kart ile kart ödenemez');
+    p = plan(a, { tip:'gelir', accountId:'k1', amount:9999 }); ok(!p.ok, 'Karta borçtan fazla yatırma ENGELLENDİ');
+    p = plan(a, { tip:'transfer', accountId:'b1', toAccountId:'b2', amount:60 }); ok(p.ok, 'Banka→banka transfer geçer');
+    p = plan(a, { tip:'transfer', accountId:'b1', toAccountId:'b2', amount:101 }); ok(!p.ok, 'Transferde yetersiz bakiye ENGELLENDİ');
+    // delta geri alma: araya giren işlem bozulmamalı
+    a = mk(); const c1 = plan(a, { tip:'gelir', accountId:'b2', amount:100 }).changes; applyChanges(a, c1);
+    const c2 = plan(a, { tip:'gelir', accountId:'b2', amount:50 }).changes;  applyChanges(a, c2);
+    undoChanges(a, c1); ok(a[1].currentBalance === 50, 'Delta geri alma: ilk işlem silinince sonraki (50) bozulmadı');
+    // silme ön kontrolü: gelir silinirse eksiye düşecekse tespit et
+    a = mk(); a[1].currentBalance = 100; ok(!!violation((undoChanges(a, [{ id:'b2', field:'currentBalance', delta:300 }]), a), ['b2']), 'Harcanmış geliri silmek eksi bakiye olarak yakalanır');
+    console.log(`%c${T.pass} PASS | ${T.fail} FAIL`, T.fail ? 'color:#B91C1C;font-weight:bold' : 'color:#047857;font-weight:bold');
+    if (showUI) Swal.fire({ icon:T.fail ? 'warning' : 'success', title:T.fail ? `${T.fail} FAIL` : `✅ ${T.pass} test geçti`, html:`<div style="text-align:left;font-size:12px;line-height:1.6;max-height:50vh;overflow:auto;">${T.rows.map(esc).join('<br>')}</div>`, confirmButtonText:'Tamam' });
+    return T;
+  }
+
+  function showAccountTransactions(accountId){
+    const acc = readAccs().find(a => a.id === accountId);
+    if (!acc) { Swal.fire({ icon:'warning', title:'Hesap bulunamadı', timer:1800, showConfirmButton:false }); return; }
+    const st = getState();
+    const rows = Object.entries(readLog()).filter(([_, e]) => e.accountId === accountId || e.toAccountId === accountId).map(([id, e]) => {
+      const tx = st && ((st.gelirler||[]).find(x => String(x.id) === id) || (st.giderler||[]).find(x => String(x.id) === id));
+      const incoming = e.tip === 'gelir' || e.toAccountId === accountId;
+      return { e, tx, incoming, t:tx ? dayjs(tx.tarih).valueOf() : e.ts };
+    }).sort((x, y) => y.t - x.t);
+    const html = rows.length ? rows.map(({ e, tx, incoming }) => `<div class="tx-item"><div class="tx-icon ${incoming ? 'gelir' : 'gider'}"><i class="fas fa-arrow-${incoming ? 'down' : 'up'}"></i></div><div class="tx-info"><div class="tx-title">${esc(tx?.kategori || 'İşlem')}</div><div class="tx-date">${tx ? dayjs(tx.tarih).format('DD MMM YYYY') : new Date(e.ts).toLocaleDateString('tr-TR')}${tx?.aciklama ? ' · ' + esc(tx.aciklama) : ''}</div></div><div class="tx-amount ${incoming ? 'pos' : 'neg'}">${incoming ? '+' : '−'}${fmt(e.amount)}</div></div>`).join('') : `<div class="empty-state"><i class="fas fa-inbox"></i><p>Henüz hareket yok.</p></div>`;
+    Swal.fire({ title:`${isCC(acc) ? '💳' : '💰'} ${esc(acc.name)}`, html:`<div style="text-align:left;font-size:12px;color:var(--text3);margin-bottom:10px;">${isCC(acc) ? 'Kalan limit' : 'Bakiye'}: <strong style="color:var(--primary);font-size:14px;">${fmt(getBal(acc))}</strong></div><div style="max-height:55vh;overflow-y:auto;">${html}</div>`, width:Math.min(520, window.innerWidth-24), confirmButtonText:'Kapat' });
+  }
+
+  window.TxBridge = {
+    __version:'3.5', getAccounts:readAccs, getBalance:getBal, getTxAccount:id => readLog()[id] || null,
+    plan:o => plan(readAccs(), o), applyTx, revertTx, refreshUI, injectSelector, isCreditCard:isCC,
+    showAccountTransactions, inspect, test, _debug:inspect
+  };
+
+  if ($('islemMiktarGroup')) injectSelector();
+  console.log('[TxBridge] ✅ v3.5 hazır — kontrol için konsolda: TxBridge.inspect()  |  TxBridge.test()');
 })();
-  </script>
+</script>
 </body>
 </html>
