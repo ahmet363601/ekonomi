@@ -119,7 +119,6 @@
   --primary:        #0F2A5C;   /* Derin lacivert */
   --primary-dark:   #081B3E;
   --primary-light:  #EEF2F9;
-  --primary-mid:    rgba(15,42,92,.10);
 
   --accent:         #047857;   /* Zümrüt yeşili */
   --accent-dark:    #065F46;
@@ -162,7 +161,6 @@
   --transition: all .2s cubic-bezier(.4,0,.2,1);
   --header-h: 60px;
   --nav-h: 66px;
-  --tap-target: 44px;
 }
 
 /* ───── Dark mode ───── */
@@ -470,9 +468,6 @@ button, a, .chip, .nav-btn, .btn, .header-btn,
   border-radius: 50%;
   pointer-events: none;
 }
-/* BEFORE */
-.hero-card { padding: 22px 20px 18px; }
-/* AFTER */
 .hero-card { padding: 22px 20px 20px; }
 
 @media (prefers-color-scheme: dark) {
@@ -4693,7 +4688,23 @@ input[type="month"].form-input,
 </nav>
 
 <script>
-window.addEventListener('error', (e) => {
+
+{
+  id: 'acc_xxx',
+  name: 'Ziraat Bankası',
+  type: 'bank' | 'credit_card' | 'cash' | 'wallet',
+  icon: 'fa-building-columns',
+  color: '#0F2A5C',
+  openingBalance: 5000,      // açılış bakiyesi
+  currentBalance: 5000,      // güncel (banka/nakit için)
+  creditLimit: 20000,        // sadece KK
+  usedLimit: 0,              // sadece KK
+  statementDay: 15,          // KK hesap kesim günü
+  dueDay: 25,                // KK son ödeme günü
+  isActive: true,
+  createdAt: 'iso'
+}
+  window.addEventListener('error', (e) => {
   console.error('[Global Error]', e.error || e.message);
 });
 window.addEventListener('unhandledrejection', (e) => {
