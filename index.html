@@ -4644,6 +4644,80 @@ input[type="month"].form-input,
     background: var(--surface2) !important;
   }
 }
+/* =========================================================
+   BANKA HESAP MODULU - CSS
+   ========================================================= */
+.acc-panel{background:var(--surface);border:1px solid var(--border);border-radius:16px;margin-bottom:16px;overflow:hidden;box-shadow:0 1px 3px rgba(15,42,92,.04),0 4px 12px rgba(15,42,92,.04)}
+.acc-head{display:flex;align-items:center;gap:12px;padding:14px 16px;background:linear-gradient(135deg,#0F2A5C 0%,#1E3A7A 55%,#0A1F44 100%);color:#fff}
+.acc-head-icon{width:40px;height:40px;border-radius:11px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:17px}
+.acc-head-titles{flex:1;min-width:0}
+.acc-head-title{font-family:Inter,sans-serif;font-size:14px;font-weight:800;letter-spacing:-.3px}
+.acc-head-sub{font-size:11px;opacity:.82;margin-top:2px;font-weight:500}
+.acc-head-add{padding:7px 12px;border-radius:9px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:5px;transition:all .15s}
+.acc-head-add:active{transform:scale(.94)}
+.acc-head-add:hover{background:rgba(255,255,255,.28)}
+.acc-body{padding:14px}
+.acc-grid{display:grid;grid-template-columns:1fr;gap:10px}
+.acc-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;position:relative;overflow:hidden;cursor:pointer;transition:all .18s ease;border-left:4px solid #0F2A5C}
+.acc-card:hover{box-shadow:0 4px 14px rgba(15,42,92,.10);transform:translateX(2px)}
+.acc-card:active{transform:scale(.985)}
+.acc-card.cc{border-left-color:#B45309;background:linear-gradient(135deg,rgba(251,191,36,.04),var(--surface) 60%)}
+.acc-card.cash{border-left-color:#047857}
+.acc-card.wallet{border-left-color:#7C3AED}
+.acc-card-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.acc-card-icon{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;background:rgba(15,42,92,.10);color:#0F2A5C}
+.acc-card.cc .acc-card-icon{background:rgba(180,83,9,.12);color:#B45309}
+.acc-card.cash .acc-card-icon{background:rgba(4,120,87,.12);color:#047857}
+.acc-card.wallet .acc-card-icon{background:rgba(124,58,237,.12);color:#7C3AED}
+.acc-card-info{flex:1;min-width:0}
+.acc-card-name{font-size:13px;font-weight:800;color:var(--text);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc-card-type{font-size:10px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.4px}
+.acc-card-balance{text-align:right;flex-shrink:0}
+.acc-card-balance-val{font-family:Inter,sans-serif;font-size:15px;font-weight:800;color:var(--text);letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+.acc-card-balance-val.pos{color:#047857}
+.acc-card-balance-val.neg{color:#B91C1C}
+.acc-card-balance-label{font-size:9px;font-weight:700;color:var(--text3);text-transform:uppercase;margin-top:2px;letter-spacing:.3px}
+.acc-card-limit{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--surface2);border-radius:8px;margin-top:8px;font-size:10.5px}
+.acc-card-limit-label{color:var(--text3);font-weight:600}
+.acc-card-limit-value{color:#B45309;font-weight:800;font-variant-numeric:tabular-nums}
+.acc-progress{height:5px;background:var(--surface3);border-radius:99px;overflow:hidden;margin-top:6px}
+.acc-progress-bar{height:100%;background:linear-gradient(90deg,#F59E0B,#B45309);border-radius:99px;transition:width .4s}
+.acc-progress-bar.warn{background:linear-gradient(90deg,#EF4444,#B91C1C)}
+.acc-empty{text-align:center;padding:28px 16px;background:var(--surface2);border-radius:12px;border:1.5px dashed var(--border)}
+.acc-empty-icon{width:56px;height:56px;margin:0 auto 10px;border-radius:50%;background:rgba(15,42,92,.10);color:#0F2A5C;display:flex;align-items:center;justify-content:center;font-size:22px}
+.acc-empty-title{font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px}
+.acc-empty-text{font-size:11.5px;color:var(--text3);line-height:1.5;margin-bottom:14px}
+.acc-empty-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 18px;border-radius:9px;background:linear-gradient(135deg,#0F2A5C,#1E3A7A);color:#fff;border:none;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 3px 10px rgba(15,42,92,.28)}
+.acc-empty-btn:active{transform:scale(.95)}
+.acc-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.acc-summary-card{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px}
+.acc-summary-label{font-size:9.5px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px}
+.acc-summary-value{font-family:Inter,sans-serif;font-size:16px;font-weight:800;color:var(--text);letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+.acc-summary-value.pos{color:#047857}
+.acc-summary-value.neg{color:#B91C1C}
+.acc-field-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.acc-field{display:flex;flex-direction:column;gap:4px}
+.acc-field label{font-size:10.5px;font-weight:800;color:var(--text2);text-transform:uppercase;letter-spacing:.4px}
+.acc-field input,.acc-field select{width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:9px;background:var(--surface2);color:var(--text);font-size:16px;font-weight:600;box-sizing:border-box}
+.acc-field input:focus,.acc-field select:focus{outline:none;border-color:#0F2A5C;background:var(--surface);box-shadow:0 0 0 3px rgba(15,42,92,.10)}
+.acc-actions{display:flex;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.acc-act-btn{flex:1;height:36px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text2);font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px}
+.acc-act-btn:active{transform:scale(.96)}
+.acc-act-btn.edit{color:#0F2A5C;border-color:#0F2A5C}
+.acc-act-btn.del{color:#B91C1C;border-color:#B91C1C}
+.acc-transfer-info{padding:10px 12px;background:rgba(15,42,92,.06);border-radius:9px;margin-top:10px;font-size:11.5px;color:var(--text2);line-height:1.5}
+.acc-badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;margin-left:6px}
+.acc-badge.active{background:rgba(4,120,87,.12);color:#047857}
+.acc-badge.warn{background:rgba(185,28,28,.12);color:#B91C1C}
+@media (prefers-color-scheme: dark){
+.acc-card.cc{background:linear-gradient(135deg,rgba(180,83,9,.10),var(--surface) 60%)}
+.acc-card-icon{background:rgba(74,123,200,.18);color:#93C5FD}
+.acc-card.cc .acc-card-icon{background:rgba(245,158,11,.18);color:#FBBF24}
+.acc-card.cash .acc-card-icon{background:rgba(16,185,129,.18);color:#34D399}
+.acc-card.wallet .acc-card-icon{background:rgba(139,92,246,.18);color:#A78BFA}
+.acc-empty-icon{background:rgba(74,123,200,.18);color:#93C5FD}
+.acc-transfer-info{background:rgba(74,123,200,.10)}
+}
 </style>
 
 </head>
@@ -16233,6 +16307,498 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       await checkBackupReminder().catch(e => console.warn('[init] reminder:', e));
     } catch (e) { console.warn('[init] Arka plan görevleri:', e); }
   }, 1500);
+})();
+</script>
+<script>
+/* =========================================================
+   BANKA HESAP MODULU - JavaScript
+   ========================================================= */
+(function () {
+  function initBank() {
+    console.log('[BANK] Hesap modulu yukleniyor...');
+
+    if (!window.Accounts) {
+      window.Accounts = (function () {
+        var KEY = 'ebha_accounts';
+        var TYPES = {
+          bank:        { label: 'Banka Hesabi', icon: 'fa-building-columns', color: '#0F2A5C' },
+          credit_card: { label: 'Kredi Karti', icon: 'fa-credit-card',       color: '#B45309' },
+          cash:        { label: 'Nakit',        icon: 'fa-money-bill-wave',  color: '#047857' },
+          wallet:      { label: 'Cuzdan',       icon: 'fa-wallet',           color: '#7C3AED' }
+        };
+
+        function getAll() {
+          try { return JSON.parse(localStorage.getItem(KEY) || '[]'); }
+          catch (e) { return []; }
+        }
+        function save(list) { localStorage.setItem(KEY, JSON.stringify(list)); }
+        function getById(id) { return getAll().find(function (a) { return a.id === id; }); }
+
+        function create(data) {
+          var list = getAll();
+          var type = data.type || 'bank';
+          var t = TYPES[type] || TYPES.bank;
+          var acc = {
+            id: 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            name: String(data.name || 'Yeni Hesap').trim(),
+            type: type,
+            icon: data.icon || t.icon,
+            color: data.color || t.color,
+            openingBalance: parseFloat(data.openingBalance) || 0,
+            currentBalance: parseFloat(data.openingBalance) || 0,
+            creditLimit: parseFloat(data.creditLimit) || 0,
+            usedLimit: 0,
+            statementDay: parseInt(data.statementDay) || 0,
+            dueDay: parseInt(data.dueDay) || 0,
+            notes: data.notes || '',
+            isActive: true,
+            createdAt: new Date().toISOString()
+          };
+          list.push(acc);
+          save(list);
+          return acc;
+        }
+
+        function update(id, data) {
+          var list = getAll();
+          var i = list.findIndex(function (a) { return a.id === id; });
+          if (i === -1) return null;
+          var a = list[i];
+          if (data.name !== undefined) a.name = String(data.name).trim();
+          if (data.type !== undefined) {
+            a.type = data.type;
+            var t = TYPES[a.type] || TYPES.bank;
+            if (data.icon === undefined) a.icon = t.icon;
+            if (data.color === undefined) a.color = t.color;
+          }
+          if (data.icon !== undefined) a.icon = data.icon;
+          if (data.color !== undefined) a.color = data.color;
+          if (data.creditLimit !== undefined) a.creditLimit = parseFloat(data.creditLimit) || 0;
+          if (data.statementDay !== undefined) a.statementDay = parseInt(data.statementDay) || 0;
+          if (data.dueDay !== undefined) a.dueDay = parseInt(data.dueDay) || 0;
+          if (data.notes !== undefined) a.notes = data.notes;
+          if (data.isActive !== undefined) a.isActive = !!data.isActive;
+          save(list);
+          return a;
+        }
+
+        function remove(id) {
+          save(getAll().filter(function (a) { return a.id !== id; }));
+        }
+
+        function availableLimit(acc) {
+          if (!acc) return 0;
+          if (acc.type === 'credit_card') {
+            return Math.max(0, (acc.creditLimit || 0) - (acc.usedLimit || 0));
+          }
+          return acc.currentBalance || 0;
+        }
+
+        function apply(accountId, amount, direction) {
+          if (!accountId) return null;
+          var list = getAll();
+          var a = list.find(function (x) { return x.id === accountId; });
+          if (!a) return null;
+          var amt = parseFloat(amount) || 0;
+          if (a.type === 'credit_card') {
+            if (direction === 'expense') a.usedLimit = Math.max(0, (a.usedLimit || 0) + amt);
+            else if (direction === 'income') a.usedLimit = Math.max(0, (a.usedLimit || 0) - amt);
+          } else {
+            if (direction === 'expense') a.currentBalance = (a.currentBalance || 0) - amt;
+            else if (direction === 'income') a.currentBalance = (a.currentBalance || 0) + amt;
+          }
+          save(list);
+          return a;
+        }
+
+        function transfer(fromId, toId, amount) {
+          var list = getAll();
+          var from = list.find(function (x) { return x.id === fromId; });
+          var to = list.find(function (x) { return x.id === toId; });
+          if (!from || !to || from.id === to.id) return { ok: false };
+          var amt = parseFloat(amount) || 0;
+          if (from.type === 'credit_card') from.usedLimit = Math.max(0, (from.usedLimit || 0) + amt);
+          else from.currentBalance = (from.currentBalance || 0) - amt;
+          if (to.type === 'credit_card') to.usedLimit = Math.max(0, (to.usedLimit || 0) - amt);
+          else to.currentBalance = (to.currentBalance || 0) + amt;
+          save(list);
+          return { ok: true };
+        }
+
+        return {
+          getAll: getAll, getById: getById,
+          create: create, update: update, remove: remove,
+          availableLimit: availableLimit, apply: apply, transfer: transfer,
+          TYPES: TYPES
+        };
+      })();
+      console.log('[BANK] Core yuklendi');
+    }
+
+    if (!document.getElementById('acc-style')) {
+      var style = document.createElement('style');
+      style.id = 'acc-style';
+      style.textContent = '' +
+'.acc-panel{background:var(--surface);border:1px solid var(--border);border-radius:16px;margin-bottom:16px;overflow:hidden;box-shadow:0 1px 3px rgba(15,42,92,.04),0 4px 12px rgba(15,42,92,.04)}' +
+'.acc-head{display:flex;align-items:center;gap:12px;padding:14px 16px;background:linear-gradient(135deg,#0F2A5C 0%,#1E3A7A 55%,#0A1F44 100%);color:#fff}' +
+'.acc-head-icon{width:40px;height:40px;border-radius:11px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:17px}' +
+'.acc-head-titles{flex:1;min-width:0}' +
+'.acc-head-title{font-family:Inter,sans-serif;font-size:14px;font-weight:800;letter-spacing:-.3px}' +
+'.acc-head-sub{font-size:11px;opacity:.82;margin-top:2px;font-weight:500}' +
+'.acc-head-add{padding:7px 12px;border-radius:9px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:5px;transition:all .15s}' +
+'.acc-head-add:active{transform:scale(.94)}' +
+'.acc-head-add:hover{background:rgba(255,255,255,.28)}' +
+'.acc-body{padding:14px}' +
+'.acc-grid{display:grid;grid-template-columns:1fr;gap:10px}' +
+'.acc-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;position:relative;overflow:hidden;cursor:pointer;transition:all .18s ease;border-left:4px solid #0F2A5C}' +
+'.acc-card:hover{box-shadow:0 4px 14px rgba(15,42,92,.10);transform:translateX(2px)}' +
+'.acc-card:active{transform:scale(.985)}' +
+'.acc-card.cc{border-left-color:#B45309;background:linear-gradient(135deg,rgba(251,191,36,.04),var(--surface) 60%)}' +
+'.acc-card.cash{border-left-color:#047857}' +
+'.acc-card.wallet{border-left-color:#7C3AED}' +
+'.acc-card-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}' +
+'.acc-card-icon{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;background:rgba(15,42,92,.10);color:#0F2A5C}' +
+'.acc-card.cc .acc-card-icon{background:rgba(180,83,9,.12);color:#B45309}' +
+'.acc-card.cash .acc-card-icon{background:rgba(4,120,87,.12);color:#047857}' +
+'.acc-card.wallet .acc-card-icon{background:rgba(124,58,237,.12);color:#7C3AED}' +
+'.acc-card-info{flex:1;min-width:0}' +
+'.acc-card-name{font-size:13px;font-weight:800;color:var(--text);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+'.acc-card-type{font-size:10px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.4px}' +
+'.acc-card-balance{text-align:right;flex-shrink:0}' +
+'.acc-card-balance-val{font-family:Inter,sans-serif;font-size:15px;font-weight:800;color:var(--text);letter-spacing:-.3px;font-variant-numeric:tabular-nums}' +
+'.acc-card-balance-val.pos{color:#047857}' +
+'.acc-card-balance-val.neg{color:#B91C1C}' +
+'.acc-card-balance-label{font-size:9px;font-weight:700;color:var(--text3);text-transform:uppercase;margin-top:2px;letter-spacing:.3px}' +
+'.acc-card-limit{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--surface2);border-radius:8px;margin-top:8px;font-size:10.5px}' +
+'.acc-card-limit-label{color:var(--text3);font-weight:600}' +
+'.acc-card-limit-value{color:#B45309;font-weight:800;font-variant-numeric:tabular-nums}' +
+'.acc-progress{height:5px;background:var(--surface3);border-radius:99px;overflow:hidden;margin-top:6px}' +
+'.acc-progress-bar{height:100%;background:linear-gradient(90deg,#F59E0B,#B45309);border-radius:99px;transition:width .4s}' +
+'.acc-progress-bar.warn{background:linear-gradient(90deg,#EF4444,#B91C1C)}' +
+'.acc-empty{text-align:center;padding:28px 16px;background:var(--surface2);border-radius:12px;border:1.5px dashed var(--border)}' +
+'.acc-empty-icon{width:56px;height:56px;margin:0 auto 10px;border-radius:50%;background:rgba(15,42,92,.10);color:#0F2A5C;display:flex;align-items:center;justify-content:center;font-size:22px}' +
+'.acc-empty-title{font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px}' +
+'.acc-empty-text{font-size:11.5px;color:var(--text3);line-height:1.5;margin-bottom:14px}' +
+'.acc-empty-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 18px;border-radius:9px;background:linear-gradient(135deg,#0F2A5C,#1E3A7A);color:#fff;border:none;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 3px 10px rgba(15,42,92,.28)}' +
+'.acc-empty-btn:active{transform:scale(.95)}' +
+'.acc-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}' +
+'.acc-summary-card{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px}' +
+'.acc-summary-label{font-size:9.5px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px}' +
+'.acc-summary-value{font-family:Inter,sans-serif;font-size:16px;font-weight:800;color:var(--text);letter-spacing:-.3px;font-variant-numeric:tabular-nums}' +
+'.acc-summary-value.pos{color:#047857}' +
+'.acc-summary-value.neg{color:#B91C1C}' +
+'.acc-field-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}' +
+'.acc-field{display:flex;flex-direction:column;gap:4px}' +
+'.acc-field label{font-size:10.5px;font-weight:800;color:var(--text2);text-transform:uppercase;letter-spacing:.4px}' +
+'.acc-field input,.acc-field select{width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:9px;background:var(--surface2);color:var(--text);font-size:16px;font-weight:600;box-sizing:border-box}' +
+'.acc-field input:focus,.acc-field select:focus{outline:none;border-color:#0F2A5C;background:var(--surface);box-shadow:0 0 0 3px rgba(15,42,92,.10)}' +
+'.acc-actions{display:flex;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}' +
+'.acc-act-btn{flex:1;height:36px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text2);font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px}' +
+'.acc-act-btn:active{transform:scale(.96)}' +
+'.acc-act-btn.edit{color:#0F2A5C;border-color:#0F2A5C}' +
+'.acc-act-btn.del{color:#B91C1C;border-color:#B91C1C}' +
+'.acc-transfer-info{padding:10px 12px;background:rgba(15,42,92,.06);border-radius:9px;margin-top:10px;font-size:11.5px;color:var(--text2);line-height:1.5}' +
+'.acc-badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;margin-left:6px}' +
+'.acc-badge.active{background:rgba(4,120,87,.12);color:#047857}' +
+'.acc-badge.warn{background:rgba(185,28,28,.12);color:#B91C1C}' +
+'@media (prefers-color-scheme: dark){' +
+'.acc-card.cc{background:linear-gradient(135deg,rgba(180,83,9,.10),var(--surface) 60%)}' +
+'.acc-card-icon{background:rgba(74,123,200,.18);color:#93C5FD}' +
+'.acc-card.cc .acc-card-icon{background:rgba(245,158,11,.18);color:#FBBF24}' +
+'.acc-card.cash .acc-card-icon{background:rgba(16,185,129,.18);color:#34D399}' +
+'.acc-card.wallet .acc-card-icon{background:rgba(139,92,246,.18);color:#A78BFA}' +
+'.acc-empty-icon{background:rgba(74,123,200,.18);color:#93C5FD}' +
+'.acc-transfer-info{background:rgba(74,123,200,.10)}' +
+'}';
+      document.head.appendChild(style);
+      console.log('[BANK] CSS eklendi');
+    }
+
+    var fmtTL = function (n) { return '\u20BA' + (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }); };
+
+    function renderCards() {
+      var list = Accounts.getAll();
+      var container = document.getElementById('accGrid');
+      if (!container) return;
+
+      if (!list.length) {
+        container.innerHTML = '<div class="acc-empty"><div class="acc-empty-icon"><i class="fas fa-wallet"></i></div><div class="acc-empty-title">Henuz hesap yok</div><div class="acc-empty-text">Banka, kredi karti, nakit veya cuzdan ekleyerek basla.</div><button class="acc-empty-btn" onclick="Accounts.ui.openAdd()"><i class="fas fa-plus"></i> Ilk Hesabi Ekle</button></div>';
+        var sumEmpty = document.getElementById('accSummary');
+        if (sumEmpty) sumEmpty.style.display = 'none';
+        return;
+      }
+
+      var totalBank = list.filter(function (a) { return a.type !== 'credit_card' && a.isActive; })
+                          .reduce(function (s, a) { return s + (a.currentBalance || 0); }, 0);
+      var totalDebt = list.filter(function (a) { return a.type === 'credit_card' && a.isActive; })
+                          .reduce(function (s, a) { return s + (a.usedLimit || 0); }, 0);
+      var sum = document.getElementById('accSummary');
+      if (sum) {
+        sum.style.display = 'grid';
+        sum.innerHTML =
+          '<div class="acc-summary-card"><div class="acc-summary-label">Toplam Bakiye</div><div class="acc-summary-value ' + (totalBank >= 0 ? 'pos' : 'neg') + '">' + fmtTL(totalBank) + '</div></div>' +
+          '<div class="acc-summary-card"><div class="acc-summary-label">Kart Borcu</div><div class="acc-summary-value neg">' + fmtTL(totalDebt) + '</div></div>';
+      }
+
+      container.innerHTML = list.map(function (a) {
+        var isCC = a.type === 'credit_card';
+        var avail = Accounts.availableLimit(a);
+        var bal = isCC ? (a.usedLimit || 0) : (a.currentBalance || 0);
+        var pct = isCC && a.creditLimit > 0 ? Math.min(100, ((a.usedLimit || 0) / a.creditLimit) * 100) : 0;
+        var typeLabel = (Accounts.TYPES[a.type] || Accounts.TYPES.bank).label;
+        return '<div class="acc-card ' + a.type + '" onclick="Accounts.ui.openEdit(\'' + a.id + '\')">' +
+          '<div class="acc-card-top">' +
+            '<div class="acc-card-icon"><i class="fas ' + a.icon + '"></i></div>' +
+            '<div class="acc-card-info">' +
+              '<div class="acc-card-name">' + a.name + (a.isActive ? '' : ' <span class="acc-badge warn">Pasif</span>') + '</div>' +
+              '<div class="acc-card-type">' + typeLabel + '</div>' +
+            '</div>' +
+            '<div class="acc-card-balance">' +
+              '<div class="acc-card-balance-val ' + (isCC ? 'neg' : (bal >= 0 ? 'pos' : 'neg')) + '">' + fmtTL(Math.abs(bal)) + '</div>' +
+              '<div class="acc-card-balance-label">' + (isCC ? 'Kullanilan' : 'Bakiye') + '</div>' +
+            '</div>' +
+          '</div>' +
+          (isCC ?
+            '<div class="acc-card-limit"><span class="acc-card-limit-label">Kalan Limit</span><span class="acc-card-limit-value">' + fmtTL(avail) + ' / ' + fmtTL(a.creditLimit) + '</span></div>' +
+            '<div class="acc-progress"><div class="acc-progress-bar ' + (pct > 80 ? 'warn' : '') + '" style="width:' + pct.toFixed(1) + '%"></div></div>'
+            : '') +
+        '</div>';
+      }).join('');
+    }
+
+    if (!Accounts.ui) {
+      Accounts.ui = {
+        openAdd: function () {
+          var t = Accounts.TYPES;
+          var typeOpts = Object.keys(t).map(function (k) { return '<option value="' + k + '">' + t[k].label + '</option>'; }).join('');
+          Swal.fire({
+            title: 'Yeni Hesap Ekle',
+            width: 'min(560px, calc(100vw - 20px))',
+            html:
+              '<div style="text-align:left">' +
+                '<div class="acc-field-row">' +
+                  '<div class="acc-field"><label>Hesap Adi</label><input id="acc-name" placeholder="Ziraat Bankasi" maxlength="30"></div>' +
+                  '<div class="acc-field"><label>Tur</label><select id="acc-type">' + typeOpts + '</select></div>' +
+                '</div>' +
+                '<div class="acc-field-row">' +
+                  '<div class="acc-field"><label>Acilis Bakiyesi</label><input id="acc-opening" type="number" step="0.01" placeholder="0.00"></div>' +
+                  '<div class="acc-field"><label>Kredi Limiti (KK icin)</label><input id="acc-limit" type="number" step="0.01" placeholder="0.00"></div>' +
+                '</div>' +
+                '<div class="acc-field-row">' +
+                  '<div class="acc-field"><label>Hesap Kesim (KK)</label><input id="acc-stmt" type="number" min="1" max="31" placeholder="15"></div>' +
+                  '<div class="acc-field"><label>Son Odeme (KK)</label><input id="acc-due" type="number" min="1" max="31" placeholder="25"></div>' +
+                '</div>' +
+              '</div>',
+            showCancelButton: true,
+            confirmButtonText: 'Olustur',
+            cancelButtonText: 'Iptal',
+            confirmButtonColor: '#0F2A5C',
+            didOpen: function () {
+              var typeEl = document.getElementById('acc-type');
+              var syncLimitVis = function () {
+                var isCC = typeEl.value === 'credit_card';
+                document.getElementById('acc-limit').style.opacity = isCC ? '1' : '.4';
+                document.getElementById('acc-stmt').style.opacity = isCC ? '1' : '.4';
+                document.getElementById('acc-due').style.opacity = isCC ? '1' : '.4';
+              };
+              typeEl.addEventListener('change', syncLimitVis);
+              syncLimitVis();
+            },
+            preConfirm: function () {
+              var name = document.getElementById('acc-name').value.trim();
+              if (!name) { Swal.showValidationMessage('Hesap adi zorunlu'); return false; }
+              return {
+                name: name,
+                type: document.getElementById('acc-type').value,
+                openingBalance: parseFloat(document.getElementById('acc-opening').value) || 0,
+                creditLimit: parseFloat(document.getElementById('acc-limit').value) || 0,
+                statementDay: parseInt(document.getElementById('acc-stmt').value) || 0,
+                dueDay: parseInt(document.getElementById('acc-due').value) || 0
+              };
+            }
+          }).then(function (res) {
+            if (!res.isConfirmed || !res.value) return;
+            Accounts.create(res.value);
+            renderCards();
+            Accounts.ui.refresh();
+            Swal.fire({ icon: 'success', title: 'Hesap eklendi', timer: 1500, showConfirmButton: false });
+          });
+        },
+
+        openEdit: function (id) {
+          var a = Accounts.getById(id);
+          if (!a) return;
+          var isCC = a.type === 'credit_card';
+          var avail = Accounts.availableLimit(a);
+          Swal.fire({
+            title: a.name,
+            width: 'min(560px, calc(100vw - 20px))',
+            html:
+              '<div style="text-align:left">' +
+                (isCC ?
+                  '<div class="acc-transfer-info"><strong>Limit:</strong> ' + fmtTL(a.creditLimit) + ' &middot; <strong>Kullanilan:</strong> ' + fmtTL(a.usedLimit) + ' &middot; <strong>Kalan:</strong> ' + fmtTL(avail) + '</div>'
+                  : '<div class="acc-transfer-info"><strong>Guncel Bakiye:</strong> ' + fmtTL(a.currentBalance) + '</div>') +
+                '<div class="acc-actions">' +
+                  '<button class="acc-act-btn edit" onclick="Accounts.ui.openUpdateForm(\'' + a.id + '\')"><i class="fas fa-pen"></i> Duzenle</button>' +
+                  '<button class="acc-act-btn" onclick="Accounts.ui.openTransfer(\'' + a.id + '\')"><i class="fas fa-arrow-right-arrow-left"></i> Transfer</button>' +
+                  '<button class="acc-act-btn del" onclick="Accounts.ui.confirmDelete(\'' + a.id + '\')"><i class="fas fa-trash"></i> Sil</button>' +
+                '</div>' +
+              '</div>',
+            showConfirmButton: false,
+            showCancelButton: true,
+            cancelButtonText: 'Kapat'
+          });
+        },
+
+        openUpdateForm: function (id) {
+          var a = Accounts.getById(id);
+          if (!a) return;
+          var isCC = a.type === 'credit_card';
+          Swal.fire({
+            title: 'Duzenle',
+            html:
+              '<div style="text-align:left">' +
+                '<div class="acc-field-row">' +
+                  '<div class="acc-field"><label>Hesap Adi</label><input id="acc-name" value="' + a.name + '" maxlength="30"></div>' +
+                  '<div class="acc-field"><label>Aktif</label><select id="acc-active"><option value="1"' + (a.isActive ? ' selected' : '') + '>Aktif</option><option value="0"' + (!a.isActive ? ' selected' : '') + '>Pasif</option></select></div>' +
+                '</div>' +
+                (isCC ?
+                  '<div class="acc-field-row">' +
+                    '<div class="acc-field"><label>Kredi Limiti</label><input id="acc-limit" type="number" value="' + a.creditLimit + '"></div>' +
+                    '<div class="acc-field"><label>Kullanilan</label><input id="acc-used" type="number" value="' + a.usedLimit + '" step="0.01"></div>' +
+                  '</div>'
+                  : '<div class="acc-field"><label>Guncel Bakiye</label><input id="acc-bal" type="number" value="' + a.currentBalance + '" step="0.01"></div>') +
+              '</div>',
+            showCancelButton: true,
+            confirmButtonText: 'Kaydet',
+            confirmButtonColor: '#0F2A5C',
+            preConfirm: function () {
+              var out = {
+                name: document.getElementById('acc-name').value.trim(),
+                isActive: document.getElementById('acc-active').value === '1'
+              };
+              if (!out.name) { Swal.showValidationMessage('Isim zorunlu'); return false; }
+              if (isCC) {
+                out.creditLimit = parseFloat(document.getElementById('acc-limit').value) || 0;
+                out._usedLimit = parseFloat(document.getElementById('acc-used').value) || 0;
+              } else {
+                out._balance = parseFloat(document.getElementById('acc-bal').value) || 0;
+              }
+              return out;
+            }
+          }).then(function (res) {
+            if (!res.isConfirmed || !res.value) return;
+            var v = res.value;
+            Accounts.update(id, v);
+            var list = Accounts.getAll();
+            var idx = list.findIndex(function (x) { return x.id === id; });
+            if (idx > -1) {
+              if (v._usedLimit !== undefined) list[idx].usedLimit = v._usedLimit;
+              if (v._balance !== undefined) list[idx].currentBalance = v._balance;
+              localStorage.setItem('ebha_accounts', JSON.stringify(list));
+            }
+            renderCards();
+            Accounts.ui.refresh();
+            Swal.fire({ icon: 'success', title: 'Guncellendi', timer: 1500, showConfirmButton: false });
+          });
+        },
+
+        openTransfer: function (fromId) {
+          var list = Accounts.getAll().filter(function (a) { return a.isActive && a.id !== fromId; });
+          if (!list.length) {
+            Swal.fire({ icon: 'info', title: 'Baska hesap yok', text: 'Transfer icin en az 2 hesap gerekli.' });
+            return;
+          }
+          var opts = list.map(function (a) { return '<option value="' + a.id + '">' + a.name + '</option>'; }).join('');
+          Swal.fire({
+            title: 'Transfer',
+            html:
+              '<div style="text-align:left">' +
+                '<div class="acc-field"><label>Hedef Hesap</label><select id="tr-to">' + opts + '</select></div>' +
+                '<div class="acc-field" style="margin-top:10px"><label>Tutar</label><input id="tr-amt" type="number" step="0.01" placeholder="0.00"></div>' +
+              '</div>',
+            showCancelButton: true,
+            confirmButtonText: 'Transfer Et',
+            confirmButtonColor: '#047857',
+            preConfirm: function () {
+              var to = document.getElementById('tr-to').value;
+              var amt = parseFloat(document.getElementById('tr-amt').value) || 0;
+              if (!to) { Swal.showValidationMessage('Hedef sec'); return false; }
+              if (amt <= 0) { Swal.showValidationMessage('Tutar > 0 olmali'); return false; }
+              return { to: to, amt: amt };
+            }
+          }).then(function (res) {
+            if (!res.isConfirmed || !res.value) return;
+            var r = Accounts.transfer(fromId, res.value.to, res.value.amt);
+            if (r.ok) {
+              renderCards();
+              Accounts.ui.refresh();
+              Swal.fire({ icon: 'success', title: 'Transfer tamam', timer: 1500, showConfirmButton: false });
+            }
+          });
+        },
+
+        confirmDelete: async function (id) {
+          var a = Accounts.getById(id);
+          if (!a) return;
+          var c = await Swal.fire({
+            icon: 'warning',
+            title: 'Hesabi sil?',
+            html: '<div style="font-size:13px"><strong>' + a.name + '</strong> kalici olarak silinecek.<br><span style="color:#B91C1C;font-weight:700">Bu islem geri alinamaz.</span></div>',
+            showCancelButton: true,
+            confirmButtonText: 'Sil',
+            cancelButtonText: 'Iptal',
+            confirmButtonColor: '#B91C1C'
+          });
+          if (!c.isConfirmed) return;
+          Accounts.remove(id);
+          renderCards();
+          Accounts.ui.refresh();
+          Swal.fire({ icon: 'success', title: 'Silindi', timer: 1400, showConfirmButton: false });
+        }
+      };
+    }
+
+    if (!document.getElementById('accPanel')) {
+      var html =
+        '<div class="acc-panel" id="accPanel">' +
+          '<div class="acc-head">' +
+            '<div class="acc-head-icon"><i class="fas fa-wallet"></i></div>' +
+            '<div class="acc-head-titles">' +
+              '<div class="acc-head-title">Hesaplar ve Kartlar</div>' +
+              '<div class="acc-head-sub" id="accHeadSub">Yukleniyor...</div>' +
+            '</div>' +
+            '<button class="acc-head-add" onclick="Accounts.ui.openAdd()"><i class="fas fa-plus"></i> Ekle</button>' +
+          '</div>' +
+          '<div class="acc-body">' +
+            '<div class="acc-summary" id="accSummary" style="display:none"></div>' +
+            '<div class="acc-grid" id="accGrid"></div>' +
+          '</div>' +
+        '</div>';
+      var wrapper = document.createElement('div');
+      wrapper.innerHTML = html.trim();
+      var target = document.getElementById('main-content') || document.body;
+      target.insertBefore(wrapper.firstElementChild, target.firstChild);
+      console.log('[BANK] HTML panel eklendi');
+    }
+
+    Accounts.ui.render = renderCards;
+    Accounts.ui.refresh = function () {
+      renderCards();
+      var list = Accounts.getAll();
+      var sub = document.getElementById('accHeadSub');
+      if (sub) sub.textContent = list.length + ' hesap';
+    };
+    Accounts.ui.refresh();
+
+    console.log('[BANK] KURULUM TAMAM. Panel:', !!document.getElementById('accPanel'));
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initBank);
+  } else {
+    initBank();
+  }
 })();
 </script>
 </body>
