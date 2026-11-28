@@ -1477,115 +1477,404 @@ input[type="month"].form-input,
   }
   .swal2-close:hover { background: var(--surface2) !important; }
 }
-
 /* ═══════════════════════════════════════════════════════════════
-   AKARYAKIT PANEL — Kategori bazlı slide-down
+   🛢️ AKARYAKIT PANEL — v3.0 (Dinamik, durum-bazlı)
+   ─────────────────────────────────────────────────────────────
+   • Loading / empty / error state
+   • iOS safe-area + reduced-motion
+   • Dark mode tam uyum
+   • Tap target 44px
    ═══════════════════════════════════════════════════════════════ */
 .fuel-panel {
   max-height: 0;
   overflow: hidden;
   opacity: 0;
   margin-bottom: 0;
-  transition: max-height .38s cubic-bezier(.4,0,.2,1),
+  transition: max-height .42s cubic-bezier(.4,0,.2,1),
               opacity .28s ease,
-              margin .38s ease;
+              margin .42s ease;
+  will-change: max-height, opacity;
 }
 .fuel-panel.open {
-  max-height: 520px;
+  max-height: 680px;
   opacity: 1;
   margin-bottom: 12px;
 }
+.fuel-panel.open.tall { max-height: 1200px; }
+
 .fuel-panel-inner {
   padding: 14px;
-  background: linear-gradient(135deg, #FEF3C7 0%, #FFFBEB 100%);
+  background: linear-gradient(135deg, #FEF3C7 0%, #FFFBEB 60%, #FEF9E7 100%);
   border-radius: 12px;
   border: 1px solid #FCD34D;
+  position: relative;
+  overflow: hidden;
 }
-.fuel-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.fuel-panel-inner::before {
+  content: '';
+  position: absolute;
+  top: -30%; right: -15%;
+  width: 140px; height: 140px;
+  background: radial-gradient(circle, rgba(180,83,9,.06) 0%, transparent 70%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* ─── HEADER ─── */
+.fuel-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  position: relative;
+  z-index: 1;
+}
 .fuel-icon {
-  width: 30px; height: 30px;
+  width: 32px; height: 32px;
   border-radius: 9px;
-  background: #B45309;
+  background: linear-gradient(135deg, #B45309, #92400E);
   color: #fff;
   display: flex; align-items: center; justify-content: center;
-  font-size: 14px; flex-shrink: 0;
+  font-size: 14px;
+  flex-shrink: 0;
+  box-shadow: 0 3px 8px rgba(180,83,9,.30);
 }
-.fuel-title { font-size: 12.5px; font-weight: 800; color: #92400E; letter-spacing: -.2px; }
-.fuel-subtitle { font-size: 10px; color: #B45309; margin-top: 1px; }
-.fuel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.fuel-grid .form-label { font-size: 10.5px; color: #92400E; margin-bottom: 4px; }
-.fuel-grid .form-input { background: #fff; border-color: #FCD34D; }
+.fuel-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #92400E;
+  letter-spacing: -.2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fuel-subtitle {
+  font-size: 10px;
+  color: #B45309;
+  margin-top: 1px;
+  font-weight: 500;
+  opacity: .85;
+}
+
+/* ─── GRID ─── */
+.fuel-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  position: relative;
+  z-index: 1;
+}
+.fuel-grid .form-label {
+  font-size: 10.5px;
+  color: #92400E;
+  margin-bottom: 4px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .3px;
+}
+.fuel-grid .form-input {
+  background: #fff;
+  border-color: #FCD34D;
+  font-size: 16px;
+}
+.fuel-grid .form-input:focus {
+  border-color: #B45309;
+  box-shadow: 0 0 0 3px rgba(180,83,9,.12);
+}
+
+/* ─── PREVIEW ─── */
 .fuel-preview {
   margin-top: 10px;
   padding: 10px 12px;
-  background: rgba(255,255,255,.7);
+  background: rgba(255,255,255,.75);
   border-radius: 9px;
   font-size: 11.5px;
   color: #78350F;
   display: none;
+  position: relative;
+  z-index: 1;
+  animation: fuelPreviewIn .25s ease;
 }
 .fuel-preview.visible { display: block; }
+@keyframes fuelPreviewIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
 .fuel-preview-row {
-  display: flex; justify-content: space-between; padding: 3px 0;
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
 }
 .fuel-preview-row + .fuel-preview-row {
   border-top: 1px dashed rgba(180,83,9,.25);
-  padding-top: 6px; margin-top: 4px;
+  padding-top: 6px;
+  margin-top: 4px;
 }
-.fuel-preview-row strong { color: #B45309; font-weight: 800; }
-.fuel-hint { font-size: 10px; color: #B45309; line-height: 1.5; padding: 4px 0; }
+.fuel-preview-row strong {
+  color: #B45309;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── HINT ─── */
+.fuel-hint {
+  font-size: 10px;
+  color: #B45309;
+  line-height: 1.5;
+  padding: 4px 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+}
+.fuel-hint i {
+  font-size: 10px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  opacity: .8;
+}
+
+/* ─── LOADING STATE ─── */
+.fuel-panel.loading .fuel-panel-inner { opacity: .6; pointer-events: none; }
+.fuel-panel.loading::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(255,255,255,.4);
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* ─── EMPTY STATE ─── */
+.fuel-empty {
+  text-align: center;
+  padding: 22px 14px;
+  background: rgba(255,255,255,.55);
+  border-radius: 10px;
+  border: 1.5px dashed rgba(180,83,9,.35);
+  position: relative;
+  z-index: 1;
+}
+.fuel-empty i {
+  font-size: 28px;
+  color: #B45309;
+  opacity: .55;
+  margin-bottom: 8px;
+  display: block;
+}
+.fuel-empty-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #92400E;
+  margin-bottom: 3px;
+}
+.fuel-empty-text {
+  font-size: 10.5px;
+  color: #B45309;
+  line-height: 1.5;
+}
+
+/* ─── ERROR STATE ─── */
+.fuel-error {
+  padding: 12px 14px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: 10px;
+  color: #B91C1C;
+  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  z-index: 1;
+}
+
+/* ─── DARK MODE ─── */
 @media (prefers-color-scheme: dark) {
   .fuel-panel-inner {
     background: linear-gradient(135deg, rgba(180,83,9,.18) 0%, rgba(180,83,9,.08) 100%);
-    border-color: rgba(180,83,9,.4);
+    border-color: rgba(180,83,9,.45);
+  }
+  .fuel-icon {
+    background: linear-gradient(135deg, #D97706, #B45309);
   }
   .fuel-title { color: #FCD34D; }
   .fuel-subtitle { color: #FBBF24; }
   .fuel-grid .form-label { color: #FCD34D; }
-  .fuel-grid .form-input { background: var(--surface); border-color: rgba(180,83,9,.4); }
-  .fuel-preview { background: rgba(0,0,0,.3); color: #FCD34D; }
+  .fuel-grid .form-input {
+    background: var(--surface);
+    border-color: rgba(180,83,9,.4);
+    color: var(--text);
+  }
+  .fuel-preview { background: rgba(0,0,0,.35); color: #FCD34D; }
   .fuel-preview-row strong { color: #FCD34D; }
   .fuel-hint { color: #FBBF24; }
+  .fuel-empty {
+    background: rgba(0,0,0,.25);
+    border-color: rgba(180,83,9,.4);
+  }
+  .fuel-empty i { color: #FCD34D; }
+  .fuel-empty-title { color: #FCD34D; }
+  .fuel-empty-text { color: #FBBF24; }
+  .fuel-error {
+    background: rgba(239,68,68,.15);
+    border-color: rgba(239,68,68,.35);
+    color: #FCA5A5;
+  }
 }
 
+/* ─── iOS PERFORMANS ─── */
+@supports (-webkit-touch-callout: none) {
+  .fuel-panel { -webkit-backface-visibility: hidden; }
+}
+
+/* ─── REDUCED MOTION ─── */
+@media (prefers-reduced-motion: reduce) {
+  .fuel-panel { transition: none; }
+  .fuel-preview { animation: none; }
+}
+
+/* ─── RESPONSIVE ─── */
+@media (max-width: 360px) {
+  .fuel-panel-inner { padding: 12px; }
+  .fuel-grid { gap: 6px; }
+  .fuel-title { font-size: 11.5px; }
+}
 /* ═══════════════════════════════════════════════════════════════
-   AKARYAKIT GEÇMİŞ MODAL
+   🛢️ AKARYAKIT GEÇMİŞ MODAL — v3.0
+   ─────────────────────────────────────────────────────────────
+   • Fullscreen sheet on mobile · centered card on desktop
+   • Sticky header stats · scrollable list
+   • Filter chips · pagination · empty state
    ═══════════════════════════════════════════════════════════════ */
 .swal2-popup.fuel-history-popup {
   max-width: min(760px, calc(100vw - 16px)) !important;
-  padding: 16px 14px !important;
-}
-.swal2-popup.fuel-history-popup .swal2-title {
-  font-size: 18px !important;
-  padding: 0 0 6px 0 !important;
-}
-.swal2-popup.fuel-history-popup .swal2-html-container {
-  margin: 6px 0 0 !important;
   padding: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  max-height: 92vh !important;
+}
+@media (max-width: 520px) {
+  .swal2-popup.fuel-history-popup {
+    max-width: 100vw !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+  }
+}
+
+.fuel-history-popup .swal2-title {
+  font-size: 17px !important;
+  padding: calc(env(safe-area-inset-top) + 16px) 18px 12px !important;
+  margin: 0 !important;
+  border-bottom: 1px solid var(--border) !important;
+  background: var(--surface) !important;
+  flex-shrink: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+.fuel-history-popup .swal2-html-container {
+  margin: 0 !important;
+  padding: 0 !important;
+  flex: 1 1 auto !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch !important;
+  overscroll-behavior: contain !important;
+  background: var(--surface3) !important;
   font-size: 13px !important;
 }
 
+.fuel-history-popup .swal2-actions {
+  flex-shrink: 0 !important;
+  padding: 12px 16px !important;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+  margin: 0 !important;
+  border-top: 1px solid var(--border) !important;
+  background: var(--surface) !important;
+  gap: 10px !important;
+}
+
+.fuel-history-popup .swal2-close {
+  top: calc(env(safe-area-inset-top) + 12px) !important;
+  right: 12px !important;
+  z-index: 100 !important;
+}
+
+/* ─── İÇ WRAPPER ─── */
+.fuel-history-wrap {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ─── STICKY STAT GRID (4'lü) ─── */
+.fuel-history-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface3);
+  padding: 2px 0 6px;
+}
+@media (min-width: 521px) {
+  .fuel-history-stats { grid-template-columns: repeat(4, 1fr); }
+}
+
 .fuel-modal-stat {
-  background: var(--surface2);
+  background: var(--surface);
   border-radius: 10px;
-  padding: 10px;
+  padding: 10px 10px 8px;
   text-align: center;
   border: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15,42,92,.03);
 }
+.fuel-modal-stat::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 2.5px;
+}
+.fuel-modal-stat.stat-amber::before { background: linear-gradient(180deg,#B45309,#F59E0B); }
+.fuel-modal-stat.stat-blue::before  { background: linear-gradient(180deg,#0369A1,#38BDF8); }
+.fuel-modal-stat.stat-green::before { background: linear-gradient(180deg,#047857,#10B981); }
+.fuel-modal-stat.stat-cyan::before  { background: linear-gradient(180deg,#0891B2,#22D3EE); }
+
 .fuel-modal-stat-label {
   font-size: 9px;
   color: var(--text3);
   text-transform: uppercase;
-  font-weight: 700;
-  letter-spacing: .3px;
+  font-weight: 800;
+  letter-spacing: .4px;
   margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .fuel-modal-stat-value {
-  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-family: 'Inter', 'Plus Jakarta Sans', sans-serif;
   font-size: 15px;
-  font-weight: 900;
+  font-weight: 800;
   color: var(--text);
   letter-spacing: -.3px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.fuel-modal-stat-value small {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text3);
+  letter-spacing: 0;
+  margin-left: 1px;
 }
 .fuel-modal-stat-value.amber { color: var(--warning); }
 .fuel-modal-stat-value.blue  { color: var(--primary); }
@@ -1593,79 +1882,732 @@ input[type="month"].form-input,
 .fuel-modal-stat-value.red   { color: var(--danger); }
 .fuel-modal-stat-value.cyan  { color: var(--info); }
 
-.fuel-record-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  background: var(--surface2);
-  border-radius: 10px;
-  margin-bottom: 6px;
-  border-left: 3px solid var(--warning);
-  cursor: pointer;
-  transition: var(--transition);
-}
-.fuel-record-row:hover {
-  background: var(--surface);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
-}
-.fuel-record-row:active { transform: scale(.98); }
-.fuel-record-date {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text);
-  min-width: 70px;
-}
-.fuel-record-main { flex: 1; min-width: 0; }
-.fuel-record-amount { text-align: right; font-size: 11px; margin-bottom: 2px; }
-.fuel-record-amount strong { color: var(--danger); font-weight: 800; font-size: 12px; }
-.fuel-record-metrics {
-  display: flex;
-  gap: 6px;
-  font-size: 9.5px;
-  color: var(--text3);
-  flex-wrap: wrap;
-}
-.fuel-record-metric { white-space: nowrap; }
-.fuel-record-metric strong { color: var(--warning); }
-
+/* ─── FİLTRE CHIPS ─── */
 .fuel-filter-chips {
   display: flex;
   gap: 5px;
   overflow-x: auto;
   padding-bottom: 4px;
   scrollbar-width: none;
-  margin-bottom: 10px;
+  -webkit-overflow-scrolling: touch;
+  flex-shrink: 0;
 }
 .fuel-filter-chips::-webkit-scrollbar { display: none; }
+
 .fuel-filter-chip {
-  padding: 5px 11px;
-  border-radius: 30px;
-  background: var(--surface2);
+  padding: 6px 12px;
+  border-radius: 99px;
+  background: var(--surface);
   border: 1px solid var(--border);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
   color: var(--text2);
   transition: var(--transition);
   flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
+.fuel-filter-chip:active { transform: scale(.94); }
 .fuel-filter-chip.active {
   background: var(--warning);
   border-color: var(--warning);
   color: #fff;
+  box-shadow: 0 2px 8px rgba(180,83,9,.25);
+}
+.fuel-filter-chip .chip-count {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(0,0,0,.10);
+  font-weight: 800;
+  min-width: 14px;
+  text-align: center;
+}
+.fuel-filter-chip.active .chip-count {
+  background: rgba(255,255,255,.25);
 }
 
+/* ─── KAYIT SATIRI ─── */
+.fuel-record-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  background: var(--surface);
+  border-radius: 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warning);
+  cursor: pointer;
+  transition: var(--transition);
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.fuel-record-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: var(--warning);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s ease;
+}
+.fuel-record-row:hover {
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+}
+.fuel-record-row:active {
+  transform: scale(.985);
+  background: var(--surface2);
+}
+
+.fuel-record-date {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text);
+  min-width: 72px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.fuel-record-date small {
+  display: block;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text3);
+  text-transform: uppercase;
+  letter-spacing: .3px;
+  margin-top: 1px;
+}
+
+.fuel-record-main {
+  flex: 1;
+  min-width: 0;
+}
+.fuel-record-amount {
+  text-align: right;
+  font-size: 11px;
+  margin-bottom: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.fuel-record-amount strong {
+  color: var(--danger);
+  font-weight: 800;
+  font-size: 13px;
+  font-family: 'Inter', sans-serif;
+  letter-spacing: -.2px;
+}
+.fuel-record-metrics {
+  display: flex;
+  gap: 6px;
+  font-size: 9.5px;
+  color: var(--text3);
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.fuel-record-metric {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.fuel-record-metric i { font-size: 8.5px; opacity: .7; }
+.fuel-record-metric strong {
+  color: var(--warning);
+  font-weight: 800;
+}
+
+/* ─── PAGINATION ─── */
+.fuel-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+}
+.fuel-pg-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text2);
+  font-size: 11px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: var(--transition);
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+}
+.fuel-pg-btn::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+.fuel-pg-btn:hover:not(:disabled) {
+  border-color: var(--warning);
+  color: var(--warning);
+  background: var(--warning-light);
+}
+.fuel-pg-btn:active:not(:disabled) { transform: scale(.94); }
+.fuel-pg-btn:disabled { opacity: .35; cursor: not-allowed; }
+.fuel-pg-info {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text3);
+  min-width: 60px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── BOŞ DURUM ─── */
+.fuel-history-empty {
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--text3);
+}
+.fuel-history-empty i {
+  font-size: 40px;
+  opacity: .35;
+  margin-bottom: 12px;
+  display: block;
+}
+.fuel-history-empty h4 {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text2);
+  margin-bottom: 4px;
+}
+.fuel-history-empty p {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ─── YÜKLENİYOR ─── */
+.fuel-history-loading {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fuel-history-skel {
+  height: 62px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--surface2) 0%, var(--surface3) 50%, var(--surface2) 100%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+
+/* ─── DARK MODE ─── */
 @media (prefers-color-scheme: dark) {
-  .fuel-modal-stat { background: var(--surface3); }
-  .fuel-record-row { background: var(--surface3); }
-  .fuel-record-row:hover { background: var(--surface2); }
+  .fuel-history-popup .swal2-title { background: var(--surface); }
+  .fuel-history-popup .swal2-actions { background: var(--surface); }
+  .fuel-modal-stat { background: var(--surface2); }
+  .fuel-record-row { background: var(--surface); }
+  .fuel-record-row:active { background: var(--surface2); }
+  .fuel-filter-chip { background: var(--surface); }
+  .fuel-pg-btn { background: var(--surface2); }
+}
+
+/* ─── RESPONSIVE ─── */
+@media (max-width: 400px) {
+  .fuel-history-wrap { padding: 12px; }
+  .fuel-modal-stat-label { font-size: 8.5px; }
+  .fuel-modal-stat-value { font-size: 13.5px; }
+  .fuel-record-date { min-width: 62px; font-size: 10px; }
+  .fuel-record-amount strong { font-size: 12px; }
+  .fuel-record-metrics { font-size: 9px; }
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   AKARYAKIT — Çift Yakıt Form UI
+   🔥 LPG ANALİZ PANELİ — v2.0 (Tam Dinamik, Profesyonel)
+   ─────────────────────────────────────────────────────────────
+   • Açılır/kapanır başlık + canlı dot
+   • Dönem chip filtresi (30/90/180/365/Tümü)
+   • 4'lü KPI grid (tüketim / maliyet / fiyat / L·100km)
+   • Çift eksenli Chart.js grafiği
+   • Son 5 kayıt kartı
+   • Boş durum CTA
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── ANA PANEL ─── */
+.lpg-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow-xs);
+}
+
+/* ─── BAŞLIK ─── */
+.lpg-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  background: linear-gradient(135deg, #4C1D95 0%, #5B21B6 55%, #3B0764 100%);
+  color: #fff;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: var(--transition);
+  position: relative;
+  overflow: hidden;
+}
+.lpg-panel-header::before {
+  content: '';
+  position: absolute;
+  top: -40%; right: -10%;
+  width: 140px; height: 140px;
+  background: rgba(255,255,255,.08);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.lpg-panel-header:active { opacity: .92; }
+.lpg-panel-header::after {
+  content: '\f107';
+  font-family: 'Font Awesome 6 Free';
+  font-weight: 900;
+  font-size: 14px;
+  margin-left: auto;
+  transition: transform .3s ease;
+  opacity: .85;
+  position: relative;
+  z-index: 1;
+}
+.lpg-panel.open .lpg-panel-header::after { transform: rotate(180deg); }
+
+.lpg-panel-icon {
+  width: 40px; height: 40px;
+  border-radius: 11px;
+  background: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.22);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+}
+.lpg-panel-titles { flex: 1; min-width: 0; position: relative; z-index: 1; }
+.lpg-panel-title {
+  font-family: 'Inter', sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -.3px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.lpg-live-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: #34D399;
+  box-shadow: 0 0 0 0 rgba(52,211,153,.6);
+  animation: lpgPulse 2s infinite;
+  flex-shrink: 0;
+}
+@keyframes lpgPulse {
+  0%,100% { box-shadow: 0 0 0 0 rgba(52,211,153,.6); }
+  50%     { box-shadow: 0 0 0 5px rgba(52,211,153,0); }
+}
+.lpg-panel-sub {
+  font-size: 11px;
+  opacity: .82;
+  margin-top: 2px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── GÖVDE ─── */
+.lpg-panel-body {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height .45s cubic-bezier(.4,0,.2,1);
+}
+.lpg-panel.open .lpg-panel-body { max-height: 4000px; }
+.lpg-panel-inner { padding: 14px; }
+
+/* ─── DÖNEM CHIPS ─── */
+.lpg-period-chips {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.lpg-period-chips::-webkit-scrollbar { display: none; }
+.lpg-period-chip {
+  padding: 6px 12px;
+  border-radius: 99px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--text2);
+  transition: var(--transition);
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.lpg-period-chip:active { transform: scale(.94); }
+.lpg-period-chip.active {
+  background: linear-gradient(135deg, #7C3AED, #6D28D9);
+  border-color: #7C3AED;
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(124,58,237,.30);
+}
+
+/* ─── KPI GRID ─── */
+.lpg-kpi-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.lpg-kpi {
+  padding: 12px 12px 10px;
+  border-radius: 10px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+}
+.lpg-kpi::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+}
+.lpg-kpi.k-tuketim::before { background: linear-gradient(180deg,#0369A1,#38BDF8); }
+.lpg-kpi.k-maliyet::before { background: linear-gradient(180deg,#B45309,#F59E0B); }
+.lpg-kpi.k-ortalama::before{ background: linear-gradient(180deg,#047857,#10B981); }
+.lpg-kpi.k-menzil::before  { background: linear-gradient(180deg,#7C3AED,#A855F7); }
+
+.lpg-kpi-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--text3);
+  text-transform: uppercase;
+  letter-spacing: .4px;
+  margin-bottom: 5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.lpg-kpi-label i { font-size: 10px; }
+.lpg-kpi-value {
+  font-family: 'Inter', sans-serif;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -.6px;
+  color: var(--text);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.lpg-kpi-value small {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text3);
+  letter-spacing: 0;
+  margin-left: 2px;
+}
+.lpg-kpi-sub {
+  font-size: 10px;
+  color: var(--text3);
+  margin-top: 3px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lpg-kpi-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 99px;
+  margin-top: 4px;
+}
+.lpg-kpi-trend.up   { background: var(--danger-light); color: var(--danger); }
+.lpg-kpi-trend.down { background: var(--accent-light); color: var(--accent); }
+.lpg-kpi-trend.flat { background: var(--surface3); color: var(--text3); }
+
+/* ─── GRAFİK ─── */
+.lpg-chart-wrap {
+  height: 180px;
+  position: relative;
+  margin-bottom: 12px;
+  padding: 8px 4px 0;
+  background: var(--surface2);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.lpg-chart-wrap canvas { max-width: 100%; }
+.lpg-chart-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text3);
+  font-size: 12px;
+  text-align: center;
+  padding: 20px;
+  pointer-events: none;
+}
+.lpg-chart-empty i { font-size: 26px; opacity: .4; }
+
+/* ─── İŞLEM BUTONLARI ─── */
+.lpg-actions-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.lpg-action-btn {
+  flex: 1;
+  height: 42px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: var(--transition);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.lpg-action-btn:active { transform: scale(.96); }
+.lpg-action-btn.primary {
+  background: linear-gradient(135deg, #7C3AED, #6D28D9);
+  border-color: #7C3AED;
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(124,58,237,.28);
+}
+.lpg-action-btn.primary:hover { background: linear-gradient(135deg, #6D28D9, #5B21B6); }
+.lpg-action-btn.ghost:hover {
+  background: var(--surface2);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.lpg-action-btn i { font-size: 12px; }
+
+/* ─── SON KAYITLAR ─── */
+.lpg-recent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+.lpg-recent-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text3);
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.lpg-recent-count {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(124,58,237,.12);
+  color: #7C3AED;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── KAYIT KARTI ─── */
+.lpg-record {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid #7C3AED;
+  border-radius: 10px;
+  margin-bottom: 6px;
+  transition: var(--transition);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.lpg-record:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-xs);
+  transform: translateX(1px);
+}
+.lpg-record:active { transform: scale(.985); }
+
+.lpg-record-icon {
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  background: rgba(124,58,237,.12);
+  color: #7C3AED;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.lpg-record-info { flex: 1; min-width: 0; }
+.lpg-record-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+.lpg-record-date {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lpg-record-cost {
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.lpg-record-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
+.lpg-record-metrics span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.lpg-record-metrics strong {
+  color: #7C3AED;
+  font-weight: 800;
+}
+
+/* ─── BOŞ DURUM ─── */
+.lpg-empty {
+  text-align: center;
+  padding: 28px 16px;
+  background: var(--surface2);
+  border-radius: 12px;
+  border: 1.5px dashed var(--border);
+}
+.lpg-empty-icon {
+  width: 56px; height: 56px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background: rgba(124,58,237,.12);
+  color: #7C3AED;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+.lpg-empty-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.lpg-empty-text {
+  font-size: 11.5px;
+  color: var(--text3);
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+.lpg-empty-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #7C3AED, #6D28D9);
+  color: #fff;
+  border: none;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(124,58,237,.28);
+  transition: var(--transition);
+  -webkit-tap-highlight-color: transparent;
+}
+.lpg-empty-btn:active { transform: scale(.95); }
+
+/* ─── DARK MODE ─── */
+@media (prefers-color-scheme: dark) {
+  .lpg-panel-header {
+    background: linear-gradient(135deg, #3B0764 0%, #4C1D95 100%);
+  }
+  .lpg-kpi { background: var(--surface3); }
+  .lpg-record-icon { background: rgba(124,58,237,.20); }
+  .lpg-empty-icon { background: rgba(124,58,237,.20); }
+  .lpg-chart-wrap { background: var(--surface3); }
+  .lpg-recent-count { background: rgba(124,58,237,.20); }
+  .lpg-empty {
+    background: rgba(124,58,237,.06);
+    border-color: rgba(124,58,237,.30);
+  }
+}
+
+/* ─── RESPONSIVE ─── */
+@media (max-width: 400px) {
+  .lpg-panel-header { padding: 12px 14px; gap: 10px; }
+  .lpg-panel-icon { width: 36px; height: 36px; font-size: 15px; }
+  .lpg-panel-title { font-size: 13px; }
+  .lpg-panel-inner { padding: 12px; }
+  .lpg-kpi-value { font-size: 17px; }
+  .lpg-record { padding: 9px 10px; }
+  .lpg-record-icon { width: 32px; height: 32px; }
+}
+
+/* ─── REDUCED MOTION ─── */
+@media (prefers-reduced-motion: reduce) {
+  .lpg-live-dot { animation: none; }
+  .lpg-panel-body { transition: none; }
+  .lpg-panel-header::after { transition: none; }
+}
+/* ═══════════════════════════════════════════════════════════════
+   🛢️ AKARYAKIT — Çift Yakıt Form UI — v3.0
+   ─────────────────────────────────────────────────────────────
+   • Benzol / LPG çift yakıt chip seçici
+   • Section-bazlı alt toplam
+   • Canlı grand total
+   • Validation & error states
    ═══════════════════════════════════════════════════════════════ */
 .fuel-type-chips {
   display: flex;
@@ -1676,7 +2618,7 @@ input[type="month"].form-input,
 .fuel-chip {
   flex: 1;
   min-width: 90px;
-  padding: 9px 10px;
+  padding: 10px 12px;
   border-radius: 10px;
   border: 1.5px solid var(--border);
   background: var(--surface2);
@@ -1689,111 +2631,165 @@ input[type="month"].form-input,
   justify-content: center;
   gap: 5px;
   transition: var(--transition);
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
+.fuel-chip::after {
+  content: '\f00c';
+  font-family: 'Font Awesome 6 Free';
+  font-weight: 900;
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  font-size: 8px;
+  opacity: 0;
+  transition: opacity .15s ease;
+}
+.fuel-chip.active::after { opacity: 1; }
 .fuel-chip:active { transform: scale(.96); }
 .fuel-chip.active {
-  background: #B45309;
+  background: linear-gradient(135deg, #B45309, #92400E);
   border-color: #B45309;
   color: #fff;
-  box-shadow: 0 2px 8px rgba(180,83,9,.25);
+  box-shadow: 0 2px 8px rgba(180,83,9,.30);
 }
 .fuel-chip i { font-size: 11px; }
+.fuel-chip.lpg.active {
+  background: linear-gradient(135deg, #7C3AED, #6D28D9);
+  border-color: #7C3AED;
+  box-shadow: 0 2px 8px rgba(124,58,237,.30);
+}
 
+/* ─── BÖLÜM KARTI ─── */
 .fuel-section {
   margin-bottom: 12px;
-  padding: 10px;
-  border-radius: 10px;
+  padding: 12px;
+  border-radius: 11px;
   background: var(--surface);
   border: 1px solid var(--border);
+  position: relative;
+}
+.fuel-section.has-error {
+  border-color: var(--danger);
+  background: linear-gradient(180deg, var(--danger-light), var(--surface));
 }
 .fuel-section-title {
   font-size: 11px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: .5px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border);
   display: flex;
   align-items: center;
   gap: 6px;
+  color: var(--text2);
 }
+.fuel-section-title i {
+  color: #B45309;
+  font-size: 12px;
+}
+.fuel-section.lpg .fuel-section-title i { color: #7C3AED; }
+
+/* ─── ALT TOPLAM ─── */
 .fuel-subtotal {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed rgba(180,83,9,.25);
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(180,83,9,.30);
   font-size: 12px;
   color: #78350F;
   font-weight: 600;
 }
 .fuel-subtotal strong {
   color: #B45309;
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 14px;
-  font-weight: 900;
+  font-family: 'Inter', 'Plus Jakarta Sans', sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -.3px;
+  font-variant-numeric: tabular-nums;
 }
+.fuel-section.lpg .fuel-subtotal { border-color: rgba(124,58,237,.30); color: #4C1D95; }
+.fuel-section.lpg .fuel-subtotal strong { color: #7C3AED; }
+
+/* ─── GRAND TOTAL ─── */
 .fuel-grand-total {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 14px;
-  background: linear-gradient(135deg, #B45309, #92400E);
-  border-radius: 10px;
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #B45309 0%, #92400E 100%);
+  border-radius: 11px;
   color: #fff;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+  box-shadow: 0 4px 12px rgba(180,83,9,.28);
+  position: relative;
+  overflow: hidden;
+  letter-spacing: .1px;
 }
+.fuel-grand-total::before {
+  content: '';
+  position: absolute;
+  top: -40%; right: -10%;
+  width: 120px; height: 120px;
+  background: rgba(255,255,255,.08);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.fuel-grand-total > * { position: relative; z-index: 1; }
 .fuel-grand-total strong {
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 18px;
-  font-weight: 900;
-  letter-spacing: -.3px;
+  font-family: 'Inter', 'Plus Jakarta Sans', sans-serif;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -.5px;
+  font-variant-numeric: tabular-nums;
+}
+.fuel-grand-total.dual {
+  background: linear-gradient(135deg, #B45309 0%, #7C3AED 100%);
+  box-shadow: 0 4px 12px rgba(124,58,237,.28);
 }
 
-/* Pagination */
-.fuel-pagination {
+/* ─── HATA MESAJI ─── */
+.fuel-error-msg {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 12px 0 4px;
-  border-top: 1px solid var(--border);
-  margin-top: 10px;
-}
-.fuel-pg-btn {
-  width: 32px;
-  height: 32px;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--danger-light);
+  color: var(--danger);
   border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface2);
-  color: var(--text2);
   font-size: 11px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: var(--transition);
+  font-weight: 600;
+  animation: fuelErrIn .2s ease;
 }
-.fuel-pg-btn:hover:not(:disabled) {
-  border-color: var(--warning);
-  color: var(--warning);
-  background: var(--warning-light);
+@keyframes fuelErrIn {
+  from { opacity: 0; transform: translateY(-3px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
-.fuel-pg-btn:disabled { opacity: .35; cursor: not-allowed; }
-.fuel-pg-info {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text3);
-  min-width: 50px;
-  text-align: center;
+.fuel-error-msg i { font-size: 11px; }
+
+/* ─── DARK MODE ─── */
+@media (prefers-color-scheme: dark) {
+  .fuel-chip.active { background: linear-gradient(135deg, #D97706, #B45309); }
+  .fuel-chip.lpg.active { background: linear-gradient(135deg, #8B5CF6, #7C3AED); }
+  .fuel-section { background: var(--surface2); }
+  .fuel-section.has-error { background: linear-gradient(180deg, rgba(239,68,68,.12), var(--surface2)); }
+  .fuel-grand-total { background: linear-gradient(135deg, #B45309, #78350F); }
+  .fuel-grand-total.dual { background: linear-gradient(135deg, #B45309, #6D28D9); }
 }
 
-@media (prefers-color-scheme: dark) {
-  .fuel-chip.active { background: #D97706; border-color: #D97706; }
-  .fuel-section { background: var(--surface2); }
-  .fuel-grand-total { background: linear-gradient(135deg, #B45309, #78350F); }
+/* ─── RESPONSIVE ─── */
+@media (max-width: 360px) {
+  .fuel-chip { font-size: 10px; padding: 9px 10px; min-width: 80px; }
+  .fuel-grand-total { padding: 12px 14px; font-size: 11.5px; }
+  .fuel-grand-total strong { font-size: 17px; }
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1832,106 +2828,30 @@ input[type="month"].form-input,
   flex-direction: column;
   gap: 14px;
 }
-
-/* Bölüm kartları */
-.vform-section {
-  padding: 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-}
+/* ═══════════════════════════════════════════════════════════════
+   🛢️ ARAÇ FORMU — Yakıt / LPG Uyarı Bölümleri — v2.0
+   ═══════════════════════════════════════════════════════════════ */
 .vform-section-warning {
   background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
   border-color: #FCD34D;
+  position: relative;
+}
+.vform-section-warning::before {
+  content: '';
+  position: absolute;
+  top: -20%; right: -10%;
+  width: 100px; height: 100px;
+  background: radial-gradient(circle, rgba(180,83,9,.06), transparent 70%);
+  border-radius: 50%;
+  pointer-events: none;
 }
 .vform-section-info {
   background: linear-gradient(135deg, #EFF6FF 0%, #F0F9FF 100%);
   border-color: #BFDBFE;
 }
 
-/* Bölüm başlığı */
-.vform-section-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text2);
-  margin-bottom: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px dashed var(--border);
-}
-.vform-section-title i {
-  font-size: 13px;
-  color: var(--primary);
-  width: 16px;
-  text-align: center;
-}
 .vform-section-warning .vform-section-title i { color: #B45309; }
-.vform-section-info .vform-section-title i { color: var(--info); }
-
-/* Satır (yan yana 2 input) */
-.vform-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-@media (max-width: 400px) {
-  .vform-row { grid-template-columns: 1fr; gap: 10px; }
-}
-
-/* Alan */
-.vform-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.vform-field + .vform-field:not(.vform-row .vform-field) {
-  margin-top: 10px;
-}
-
-/* Label */
-.vform-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text2);
-  letter-spacing: 0.2px;
-  text-transform: uppercase;
-}
 .vform-section-warning .vform-label { color: #78350F; }
-.vform-section-info .vform-label { color: #1E40AF; }
-
-/* Input */
-.vform-input {
-  width: 100% !important;
-  padding: 11px 13px !important;
-  border: 1.5px solid var(--border) !important;
-  border-radius: 10px !important;
-  font-size: 16px !important;   /* iOS auto-zoom engeli */
-  color: var(--text) !important;
-  background: var(--surface) !important;
-  font-family: 'IBM Plex Sans', sans-serif !important;
-  transition: all 0.15s ease !important;
-  margin: 0 !important;
-  box-sizing: border-box !important;
-  height: auto !important;
-  line-height: 1.4 !important;
-  -webkit-appearance: none !important;
-  appearance: none !important;
-}
-.vform-input::placeholder {
-  color: var(--text3) !important;
-  font-size: 13px !important;
-  opacity: 0.8 !important;
-}
-.vform-input:focus {
-  outline: none !important;
-  border-color: var(--primary) !important;
-  background: var(--surface) !important;
-  box-shadow: 0 0 0 3px var(--primary-light) !important;
-}
 .vform-section-warning .vform-input {
   border-color: #FCD34D !important;
   background: #FFFEF9 !important;
@@ -1940,6 +2860,8 @@ input[type="month"].form-input,
   border-color: #B45309 !important;
   box-shadow: 0 0 0 3px rgba(180,83,9,.15) !important;
 }
+
+.vform-section-info .vform-label { color: #1E40AF; }
 .vform-section-info .vform-input {
   border-color: #BFDBFE !important;
   background: #FDFEFF !important;
@@ -1949,49 +2871,62 @@ input[type="month"].form-input,
   box-shadow: 0 0 0 3px rgba(3,105,161,.12) !important;
 }
 
-/* iOS date input düzeltmesi */
-.vform-input[type="date"] {
-  -webkit-appearance: auto !important;
-  appearance: auto !important;
-  min-height: 44px !important;
-}
-
-/* Hint kutusu */
+/* ─── HINT KUTUSU ─── */
 .vform-hint {
   margin-top: 10px;
-  padding: 8px 10px;
-  background: rgba(255,255,255,0.7);
+  padding: 9px 11px;
+  background: rgba(255,255,255,.75);
   border-radius: 8px;
   font-size: 10.5px;
   color: #78350F;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
-  line-height: 1.4;
+  line-height: 1.45;
+  border: 1px solid rgba(180,83,9,.15);
 }
 .vform-hint i {
   font-size: 11px;
   color: #B45309;
   flex-shrink: 0;
+  margin-top: 1px;
 }
 .vform-hint strong { color: #92400E; }
 
-/* Dark mode */
+/* LPG temalı hint (mor) */
+.vform-hint.lpg {
+  background: rgba(245,243,255,.75);
+  border-color: rgba(124,58,237,.20);
+  color: #4C1D95;
+}
+.vform-hint.lpg i { color: #7C3AED; }
+.vform-hint.lpg strong { color: #6D28D9; }
+
+/* ─── DARK MODE ─── */
 @media (prefers-color-scheme: dark) {
   .vform-section-warning {
     background: linear-gradient(135deg, rgba(180,83,9,.15) 0%, rgba(180,83,9,.08) 100%);
     border-color: rgba(180,83,9,.45);
   }
   .vform-section-warning .vform-section-title i,
-  .vform-section-warning .vform-label,
-  .vform-hint { color: #FCD34D; }
+  .vform-section-warning .vform-label { color: #FCD34D; }
   .vform-section-warning .vform-input {
     background: var(--surface2) !important;
     border-color: rgba(180,83,9,.45) !important;
     color: var(--text) !important;
   }
-  .vform-hint { background: rgba(0,0,0,.35); }
+  .vform-hint {
+    background: rgba(0,0,0,.35);
+    border-color: rgba(180,83,9,.30);
+    color: #FCD34D;
+  }
   .vform-hint strong { color: #FCD34D; }
+  .vform-hint.lpg {
+    background: rgba(124,58,237,.15);
+    border-color: rgba(124,58,237,.35);
+    color: #C4B5FD;
+  }
+  .vform-hint.lpg i { color: #A78BFA; }
 
   .vform-section-info {
     background: linear-gradient(135deg, rgba(59,130,246,.15) 0%, rgba(59,130,246,.08) 100%);
@@ -2004,7 +2939,6 @@ input[type="month"].form-input,
     color: var(--text) !important;
   }
 }
-
 /* ═══════════════════════════════════════════════════════════════
    BAKIM UYARI ANIMASYONLARI
    ═══════════════════════════════════════════════════════════════ */
@@ -8613,7 +9547,52 @@ async araOdeme(id) {
       if (i._lpg.litre > 0) metrics.push(`<span class="fuel-record-metric" style="color:var(--info);">💧 <strong>${i._lpg.litre.toFixed(1)}</strong> L</span>`);
       if (i._lpgL100) metrics.push(`<span class="fuel-record-metric" style="color:var(--warning);font-weight:700;">${i._lpgL100.toFixed(2)} L/100km</span>`);
       if (i._benzin.litre > 0) metrics.push(`<span class="fuel-record-metric" style="color:var(--primary);">⛽ <strong>${i._benzin.litre.toFixed(1)}</strong> L</span>`);
-
+      <!-- ═══════════════════════════════════════════════════════════
+     🔥 LPG ANALİZ PANELİ — Bağımsız Blok
+     Konum: Yakıt/Araç sayfası içinde, fuel-panel'in ALTINA
+     ═══════════════════════════════════════════════════════════ -->
+<div class="lpg-panel" id="lpgPanel">
+  <div class="lpg-panel-header" onclick="LPG.toggle()">
+    <div class="lpg-panel-icon"><i class="fas fa-fire-flame-simple"></i></div>
+    <div class="lpg-panel-titles">
+      <div class="lpg-panel-title">LPG Analizi <span class="lpg-live-dot"></span></div>
+      <div class="lpg-panel-sub" id="lpgPanelSub">Yükleniyor…</div>
+    </div>
+  </div>
+  <div class="lpg-panel-body">
+    <div class="lpg-panel-inner">
+      <div class="lpg-period-chips" id="lpgPeriodChips">
+        <button class="lpg-period-chip active" data-period="30">Son 30 Gün</button>
+        <button class="lpg-period-chip" data-period="90">Son 3 Ay</button>
+        <button class="lpg-period-chip" data-period="180">Son 6 Ay</button>
+        <button class="lpg-period-chip" data-period="365">Son 1 Yıl</button>
+        <button class="lpg-period-chip" data-period="0">Tümü</button>
+      </div>
+      <div class="lpg-kpi-grid">
+        <div class="lpg-kpi k-tuketim"><div class="lpg-kpi-label"><i class="fas fa-gauge-high"></i> Toplam Tüketim</div><div class="lpg-kpi-value" id="lpgKpiTuketim">0 <small>L</small></div><div class="lpg-kpi-sub" id="lpgKpiTuketimSub">—</div></div>
+        <div class="lpg-kpi k-maliyet"><div class="lpg-kpi-label"><i class="fas fa-turkish-lira-sign"></i> Toplam Maliyet</div><div class="lpg-kpi-value" id="lpgKpiMaliyet">₺0</div><div class="lpg-kpi-sub" id="lpgKpiMaliyetSub">—</div></div>
+        <div class="lpg-kpi k-ortalama"><div class="lpg-kpi-label"><i class="fas fa-gas-pump"></i> Ort. Litre Fiyatı</div><div class="lpg-kpi-value" id="lpgKpiOrtFiyat">₺0<small>/L</small></div><div class="lpg-kpi-sub" id="lpgKpiOrtFiyatSub">—</div></div>
+        <div class="lpg-kpi k-menzil"><div class="lpg-kpi-label"><i class="fas fa-road"></i> Ort. Tüketim</div><div class="lpg-kpi-value" id="lpgKpiOrtTuketim">0<small>L/100</small></div><div class="lpg-kpi-sub" id="lpgKpiOrtTuketimSub">—</div></div>
+      </div>
+      <div class="lpg-chart-wrap">
+        <canvas id="lpgChart"></canvas>
+        <div class="lpg-chart-empty" id="lpgChartEmpty" style="display:none">
+          <i class="fas fa-chart-line"></i><span>Bu dönemde grafik için yeterli veri yok</span>
+        </div>
+      </div>
+      <div class="lpg-actions-bar">
+        <button class="lpg-action-btn primary" onclick="LPG.openAddForm()"><i class="fas fa-plus"></i> Yeni LPG</button>
+        <button class="lpg-action-btn ghost" onclick="LPG.openHistory()"><i class="fas fa-list"></i> Geçmiş</button>
+      </div>
+      <div class="lpg-recent-header">
+        <div class="lpg-recent-title"><i class="fas fa-clock-rotate-left"></i> Son Kayıtlar</div>
+        <span class="lpg-recent-count" id="lpgRecentCount">0</span>
+      </div>
+      <div id="lpgRecentList"></div>
+    </div>
+  </div>
+</div>
+<!-- ═══ LPG PANEL SONU ═══ -->
       return `<div class="fuel-record-row" onclick="App._openFuelRecordDetail(${i.id})">
         <div>
           <div class="fuel-record-date">${dayjs(i.tarih).format('DD MMM YY')}</div>
