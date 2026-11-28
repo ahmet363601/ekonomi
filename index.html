@@ -2131,16 +2131,7 @@ input[type="month"].form-input,
   .fuel-record-metrics { font-size: 9px; }
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   🔥 LPG ANALİZ PANELİ — v2.0 (Tam Dinamik, Profesyonel)
-   ─────────────────────────────────────────────────────────────
-   • Açılır/kapanır başlık + canlı dot
-   • Dönem chip filtresi (30/90/180/365/Tümü)
-   • 4'lü KPI grid (tüketim / maliyet / fiyat / L·100km)
-   • Çift eksenli Chart.js grafiği
-   • Son 5 kayıt kartı
-   • Boş durum CTA
-   ═══════════════════════════════════════════════════════════════ */
+
 
 /* ─── ANA PANEL ─── */
 .lpg-panel {
@@ -6137,7 +6128,7 @@ const Vehicle = {
         const days = dayjs(dateStr).startOf('day').diff(today, 'day');
         if (days <= daysAhead && days >= -30) {
           let seviye, renk, bg, emoji;
-          if (days < 0)        { seviye = 'gecti';      renk = 'var(--danger)';  bg = 'var(--danger-light)';  emoji = '🔥'; }
+          if (days < 0)        { seviye = 'gecti';      renk = 'var(--danger)';  bg = 'var(--danger-light)';  emoji = ''; }
           else if (days <= 15) { seviye = 'acil';       renk = 'var(--danger)';  bg = 'var(--danger-light)';  emoji = '🚨'; }
           else if (days <= 30) { seviye = 'yaklasiyor'; renk = 'var(--warning)'; bg = 'var(--warning-light)'; emoji = '⚠️'; }
           else                 { seviye = 'iyi';        renk = 'var(--text2)';   bg = 'var(--surface)';       emoji = '✅'; }
@@ -6174,7 +6165,7 @@ const Vehicle = {
       let seviye, renk, bg, emoji, bildirimMetni;
       if (kalanKm < 0) {
         seviye = 'gecti'; renk = 'var(--danger)'; bg = 'var(--danger-light)';
-        emoji = '🔥'; bildirimMetni = `BAKIM GEÇTİ! (${Math.abs(kalanKm).toLocaleString('tr-TR')} km)`;
+        emoji = ''; bildirimMetni = `BAKIM GEÇTİ! (${Math.abs(kalanKm).toLocaleString('tr-TR')} km)`;
       } else if (kalanKm <= 500) {
         seviye = 'acil'; renk = 'var(--danger)'; bg = 'var(--danger-light)';
         emoji = '🚨'; bildirimMetni = `ACİL! ${kalanKm.toLocaleString('tr-TR')} km kaldı`;
@@ -6202,7 +6193,7 @@ const Vehicle = {
         const kalanKm = hedefKm - currentKm;
         const ilerleme = Math.max(0, Math.min(100, ((currentKm - cfg.sonKm) / cfg.aralikKm) * 100));
         let seviye, renk, bg, emoji;
-        if (kalanKm < 0)        { seviye = 'gecti';      renk = 'var(--danger)'; bg = 'var(--danger-light)';  emoji = '🔥'; }
+        if (kalanKm < 0)        { seviye = 'gecti';      renk = 'var(--danger)'; bg = 'var(--danger-light)';  emoji = ''; }
         else if (kalanKm <= 500){ seviye = 'acil';       renk = 'var(--danger)'; bg = 'var(--danger-light)';  emoji = '🚨'; }
         else if (kalanKm <= 1000){seviye = 'yaklasiyor'; renk = 'var(--warning)';bg = 'var(--warning-light)'; emoji = '⚠️'; }
         else                     { seviye = 'iyi';       renk = 'var(--accent)'; bg = 'var(--accent-light)';  emoji = '✅'; }
@@ -9653,7 +9644,7 @@ async araOdeme(id) {
       if (i._lpgL100) metrics.push(`<span class="fuel-record-metric" style="color:var(--warning);font-weight:700;">${i._lpgL100.toFixed(2)} L/100km</span>`);
       if (i._benzin.litre > 0) metrics.push(`<span class="fuel-record-metric" style="color:var(--primary);">⛽ <strong>${i._benzin.litre.toFixed(1)}</strong> L</span>`);
       <!-- ═══════════════════════════════════════════════════════════
-     🔥 LPG ANALİZ PANELİ — Bağımsız Blok
+      LPG ANALİZ PANELİ — Bağımsız Blok
      Konum: Yakıt/Araç sayfası içinde, fuel-panel'in ALTINA
      ═══════════════════════════════════════════════════════════ -->
 <div class="lpg-panel" id="lpgPanel">
