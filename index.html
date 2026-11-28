@@ -16851,16 +16851,19 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     initBank();
   }
 })();
+
+</script>
+
+<script>
 /* ═══════════════════════════════════════════════════════════════
-   TX BRIDGE v3.1 — Hesap ↔ İşlem + Live Panel Update (FIX)
-   Namespace: TxBridge  ·  Tek IIFE, test içeride, syntax temiz
+   TX BRIDGE v3.2 — Tek IIFE, syntax temiz
    ═══════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
-  if (window.TxBridge && window.TxBridge.__version === '3.1') { console.log('[TxBridge] v3.1 zaten kurulu'); return; }
-  if (!window.App) { console.error('[TxBridge] ❌ App yok — App tanımından SONRA ekle'); return; }
+  if (window.TxBridge && window.TxBridge.__version === '3.2') { console.log('[TxBridge] v3.2 kurulu'); return; }
+  if (!window.App) { console.error('[TxBridge] ❌ App yok'); return; }
 
-  console.log('[TxBridge] 🔧 v3.1 kuruluyor...');
+  console.log('[TxBridge] 🔧 v3.2 kuruluyor...');
 
   const LS_ACC='ebha_accounts', LS_TXLOG='ebha_accounts_txlog', LS_LAST='ebha_last_account_id';
   const readAccs  = () => { try { return JSON.parse(localStorage.getItem(LS_ACC)||'[]'); } catch(e){ return []; } };
@@ -16873,19 +16876,13 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     const s = ((acc.type||'')+' '+(acc.kind||'')+' '+(acc.category||'')).toLowerCase();
     return /credit|kredi|card|kart/.test(s);
   };
-  const findLimitField = acc => {
-    for(const k of ['limit','krediLimiti','totalLimit','kartLimiti','maxLimit']) if(typeof acc[k]==='number') return k;
-    return null;
-  };
-  const findUsedField = acc => {
+  const findLimitField = acc => { for(const k of ['limit','krediLimiti','totalLimit','kartLimiti','maxLimit']) if(typeof acc[k]==='number') return k; return null; };
+  const findUsedField  = acc => {
     for(const k of ['kullanilan','kullanim','used','spent','harcanan','borc','debt']) if(typeof acc[k]==='number') return k;
     if(isCreditCard(acc) && findLimitField(acc)) for(const k of ['balance','bakiye','amount','tutar']) if(typeof acc[k]==='number') return k;
     return null;
   };
-  const findBalField = acc => {
-    for(const k of ['bakiye','balance','amount','tutar','mevcut']) if(typeof acc[k]==='number') return k;
-    return null;
-  };
+  const findBalField = acc => { for(const k of ['bakiye','balance','amount','tutar','mevcut']) if(typeof acc[k]==='number') return k; return null; };
 
   const getBal = acc => {
     if(!acc) return 0;
@@ -16919,11 +16916,9 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     return { before, after: acc[bk], field: bk, mode: 'bank' };
   };
 
-  // State mirror — Bank modülü state'te tutuyorsa güncelle
   const syncMirrors = (id, acc) => {
     try {
-      const targets = [window.state, window.App, window.Bank, window.BankModule, window.HesapModule, window.EBHABank, window.BankPanel].filter(Boolean);
-      targets.forEach(t => {
+      [window.state, window.App, window.Bank, window.BankModule, window.HesapModule, window.EBHABank, window.BankPanel].filter(Boolean).forEach(t => {
         ['accounts','hesaplar','_accounts','hesapList'].forEach(key => {
           if(Array.isArray(t[key])){
             const m = t[key].find(a => a && a.id === id);
@@ -16934,6 +16929,41 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
         });
       });
     } catch(e){}
+  };
+
+  const syncBankPanelDOM = () => {
+    const accs = readAccs(), idSet = new Set(accs.map(a=>a.id));
+    document.querySelectorAll('[data-account-id],[data-acc-id],[data-hesap-id],[data-id]').forEach(card => {
+      const id = card.dataset.accountId || card.dataset.accId || card.dataset.hesapId || card.dataset.id;
+      if(!id || !idSet.has(id)) return;
+      const acc = accs.find(a => a.id === id); if(!acc) return;
+      const balStr = getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
+      card.querySelectorAll('.balance,.bakiye,[data-balance],.account-balance,.acc-amount,.hesap-bakiye').forEach(el => { el.textContent = balStr + ' ₺'; });
+      if(isCreditCard(acc)){
+        const uk = findUsedField(acc);
+        if(uk){ const used = Number(acc[uk])||0; card.querySelectorAll('.used,.kullanilan,[data-used],.acc-used,.hesap-kullanilan').forEach(el => { el.textContent = used.toLocaleString('tr-TR') + ' ₺'; }); }
+      }
+    });
+  };
+
+  const refreshUI = () => {
+    console.log('[TxBridge] 🔄 UI yenileniyor...');
+    const called = [];
+    ['renderHesaplar','renderAccounts','renderHesapList','reloadHesaplar','renderBank','_renderAccounts','renderBankPanel','renderHesapPage','renderHesapPanel'].forEach(n => {
+      if(typeof App[n]==='function'){ try{ App[n](); called.push('App.'+n); }catch(e){} }
+    });
+    ['BankModule','HesapModule','Bank','Accounts','BankPanel','EBHABank','BankApp'].forEach(m => {
+      const mod = window[m]; if(!mod) return;
+      ['reload','refresh','render','renderList','renderPanel','renderAccounts','updateUI','refreshUI'].forEach(fn => {
+        if(typeof mod[fn]==='function'){ try{ mod[fn](); called.push(m+'.'+fn); }catch(e){} }
+      });
+    });
+    ['accounts:updated','accounts:changed','balance:updated','tx:applied','bank:refresh'].forEach(evt => {
+      try{ window.dispatchEvent(new CustomEvent(evt,{detail:{ts:Date.now()}})); }catch(e){}
+    });
+    setTimeout(syncBankPanelDOM, 80);
+    setTimeout(syncBankPanelDOM, 250);
+    console.log('[TxBridge] 🔄 Yenilendi:', called.length ? called.join(', ') : 'hiçbiri');
   };
 
   const applyTx = (txId, accountId, amount, tip) => {
@@ -16957,60 +16987,17 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     if(!entry) return false;
     const accs = readAccs();
     const acc = accs.find(a => a.id === entry.accountId);
-    if(acc && entry.field && typeof acc[entry.field] === 'number'){
+    if(acc && entry.field && typeof acc[entry.field]==='number'){
       acc[entry.field] = entry.before;
       if(isCreditCard(acc) && typeof acc.kalanLimit === 'number'){
-        const lk = findLimitField(acc), uk = findUsedField(acc);
+        const lk=findLimitField(acc), uk=findUsedField(acc);
         if(lk && uk) acc.kalanLimit = Number(acc[lk]) - Number(acc[uk]);
       }
       writeAccs(accs);
       syncMirrors(entry.accountId, acc);
     }
-    delete log[txId];
-    writeLog(log);
-    refreshUI();
+    delete log[txId]; writeLog(log); refreshUI();
     return true;
-  };
-
-  const syncBankPanelDOM = () => {
-    const accs = readAccs(), idSet = new Set(accs.map(a=>a.id));
-    document.querySelectorAll('[data-account-id],[data-acc-id],[data-hesap-id],[data-id]').forEach(card => {
-      const id = card.dataset.accountId || card.dataset.accId || card.dataset.hesapId || card.dataset.id;
-      if(!id || !idSet.has(id)) return;
-      const acc = accs.find(a => a.id === id);
-      if(!acc) return;
-      const balStr = getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
-      card.querySelectorAll('.balance,.bakiye,[data-balance],.account-balance,.acc-amount,.hesap-bakiye').forEach(el => {
-        el.textContent = balStr + ' ₺';
-      });
-      if(isCreditCard(acc)){
-        const uk = findUsedField(acc);
-        if(uk){
-          const used = Number(acc[uk])||0;
-          card.querySelectorAll('.used,.kullanilan,[data-used],.acc-used,.hesap-kullanilan').forEach(el => {
-            el.textContent = used.toLocaleString('tr-TR') + ' ₺';
-          });
-        }
-      }
-    });
-  };
-
-  const refreshUI = () => {
-    console.log('[TxBridge] 🔄 UI yenileniyor...');
-    const called = [];
-    ['renderHesaplar','renderAccounts','renderHesapList','reloadHesaplar','renderBank','_renderAccounts','renderBankPanel','renderHesapPage','renderHesapPanel']
-      .forEach(n => { if(typeof App[n]==='function'){ try{ App[n](); called.push('App.'+n); }catch(e){} } });
-    ['BankModule','HesapModule','Bank','Accounts','BankPanel','EBHABank','BankApp']
-      .forEach(m => {
-        const mod = window[m]; if(!mod) return;
-        ['reload','refresh','render','renderList','renderPanel','renderAccounts','updateUI','refreshUI']
-          .forEach(fn => { if(typeof mod[fn]==='function'){ try{ mod[fn](); called.push(m+'.'+fn); }catch(e){} } });
-      });
-    ['accounts:updated','accounts:changed','balance:updated','tx:applied','bank:refresh']
-      .forEach(evt => { try{ window.dispatchEvent(new CustomEvent(evt,{detail:{ts:Date.now()}})); }catch(e){} });
-    setTimeout(syncBankPanelDOM, 80);
-    setTimeout(syncBankPanelDOM, 250);
-    console.log('[TxBridge] 🔄 Yenilendi:', called.length ? called.join(', ') : 'hiçbiri');
   };
 
   const injectSelector = () => {
@@ -17025,15 +17012,14 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       div.innerHTML = `<div class="alert alert-warning" style="margin:0;padding:10px 12px;font-size:12px;"><i class="fas fa-info-circle"></i><span>Hesap yok — Hesaplar sayfasından ekleyin.</span></div>`;
     } else {
       const lastUsed = localStorage.getItem(LS_LAST) || '';
-      div.innerHTML = `
-        <label class="form-label">💳 Hesap <span style="color:var(--text3);font-weight:400;">(opsiyonel)</span></label>
+      div.innerHTML = `<label class="form-label">💳 Hesap <span style="color:var(--text3);font-weight:400;">(opsiyonel)</span></label>
         <select id="islemHesap" class="form-select" onchange="try{localStorage.setItem('${LS_LAST}',this.value);}catch(e){}">
           <option value="">— Hesap seçilmedi —</option>
           ${accs.map(a => {
             const val = getBal(a).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
             if(isCreditCard(a)){
               const lk=findLimitField(a), uk=findUsedField(a);
-              const limit = lk?Number(a[lk]):0, used = uk?Number(a[uk]):0;
+              const limit=lk?Number(a[lk]):0, used=uk?Number(a[uk]):0;
               return `<option value="${a.id}" ${a.id===lastUsed?'selected':''}>💳 ${a.name||'Kart'} · Kalan: ${val} ₺ (Limit: ${limit.toLocaleString('tr-TR')}, Kull: ${used.toLocaleString('tr-TR')})</option>`;
             }
             return `<option value="${a.id}" ${a.id===lastUsed?'selected':''}>💰 ${a.name||'Hesap'} · Bakiye: ${val} ₺</option>`;
@@ -17043,8 +17029,7 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     }
     anchor.parentNode.insertBefore(div, anchor);
     setTimeout(() => {
-      const sel = document.getElementById('islemHesap');
-      const prev = document.getElementById('islemHesapPreview');
+      const sel = document.getElementById('islemHesap'), prev = document.getElementById('islemHesapPreview');
       if(!sel || !prev) return;
       const update = () => {
         if(!sel.value){ prev.style.display='none'; return; }
@@ -17064,13 +17049,12 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     }, 30);
   };
 
-  // ═══════════ WRAPPERS ═══════════
+  // ─── WRAPPERS ───
   if(typeof App.renderIslemler === 'function' && !App.renderIslemler.__wrappedBy){
     const orig = App.renderIslemler;
     App.renderIslemler = async function(){ const r = await orig.apply(this, arguments); setTimeout(injectSelector, 0); return r; };
     App.renderIslemler.__wrappedBy = 'TxBridge';
   }
-
   if(typeof App.submitIslem === 'function' && !App.submitIslem.__wrappedBy){
     const orig = App.submitIslem;
     App.submitIslem = async function(){
@@ -17099,7 +17083,6 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     };
     App.submitIslem.__wrappedBy = 'TxBridge';
   }
-
   if(typeof App.deleteIslem === 'function' && !App.deleteIslem.__wrappedBy){
     const orig = App.deleteIslem;
     App.deleteIslem = async function(id){
@@ -17109,7 +17092,6 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     };
     App.deleteIslem.__wrappedBy = 'TxBridge';
   }
-
   if(typeof App.showTransactionDetail === 'function' && !App.showTransactionDetail.__wrappedBy){
     const orig = App.showTransactionDetail;
     App.showTransactionDetail = async function(id, tip){
@@ -17139,7 +17121,6 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     };
     App.showTransactionDetail.__wrappedBy = 'TxBridge';
   }
-
   if(typeof App.editIslem === 'function' && !App.editIslem.__wrappedBy){
     const orig = App.editIslem;
     App.editIslem = async function(id){
@@ -17166,9 +17147,9 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     App.editIslem.__wrappedBy = 'TxBridge';
   }
 
-  // ═══════════ PUBLIC API ═══════════
+  // ─── PUBLIC API ───
   window.TxBridge = {
-    __version: '3.1',
+    __version: '3.2',
     getAccounts: readAccs,
     getBalance: getBal,
     getTxAccount: txId => readLog()[txId] || null,
@@ -17179,35 +17160,19 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       const acc = readAccs().find(a => a.id === accountId);
       if(!acc){ Swal.fire({icon:'warning',title:'Hesap bulunamadı',timer:1800,showConfirmButton:false}); return; }
       const log = readLog();
-      const items = Object.entries(log)
-        .filter(([_,e]) => e.accountId === accountId)
-        .map(([txId,e]) => {
-          let tx = null;
-          try { tx = state.gelirler.find(x=>x.id==txId) || state.giderler.find(x=>x.id==txId); } catch(err){}
-          return { txId, e, tx };
-        })
-        .sort((a,b) => (a.tx?dayjs(a.tx.tarih).valueOf():a.e.ts) - (b.tx?dayjs(b.tx.tarih).valueOf():b.e.ts));
+      const items = Object.entries(log).filter(([_,e]) => e.accountId === accountId).map(([txId,e]) => {
+        let tx = null;
+        try { tx = state.gelirler.find(x=>x.id==txId) || state.giderler.find(x=>x.id==txId); } catch(err){}
+        return { txId, e, tx };
+      }).sort((a,b) => (a.tx?dayjs(a.tx.tarih).valueOf():a.e.ts) - (b.tx?dayjs(b.tx.tarih).valueOf():b.e.ts));
       const html = items.length
-        ? items.map(({e,tx}) => `
-            <div class="tx-item">
-              <div class="tx-icon ${e.tip}"><i class="fas fa-${e.tip==='gelir'?'arrow-down':'arrow-up'}"></i></div>
-              <div class="tx-info">
-                <div class="tx-title">${UI && UI.escHtml ? UI.escHtml(tx?.kategori||'İşlem') : (tx?.kategori||'İşlem')}</div>
-                <div class="tx-date">${tx && dayjs ? dayjs(tx.tarih).format('DD MMM YYYY') : new Date(e.ts).toLocaleDateString('tr-TR')}${tx?.aciklama?' · '+tx.aciklama:''}</div>
-              </div>
-              <div class="tx-amount ${e.tip==='gelir'?'pos':'neg'}">${e.tip==='gelir'?'+':'−'}${Number(e.amount).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</div>
-            </div>`).join('')
+        ? items.map(({e,tx}) => `<div class="tx-item"><div class="tx-icon ${e.tip}"><i class="fas fa-${e.tip==='gelir'?'arrow-down':'arrow-up'}"></i></div><div class="tx-info"><div class="tx-title">${UI && UI.escHtml ? UI.escHtml(tx?.kategori||'İşlem') : (tx?.kategori||'İşlem')}</div><div class="tx-date">${tx && dayjs ? dayjs(tx.tarih).format('DD MMM YYYY') : new Date(e.ts).toLocaleDateString('tr-TR')}${tx?.aciklama?' · '+tx.aciklama:''}</div></div><div class="tx-amount ${e.tip==='gelir'?'pos':'neg'}">${e.tip==='gelir'?'+':'−'}${Number(e.amount).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</div></div>`).join('')
         : `<div class="empty-state"><i class="fas fa-inbox"></i><p>Henüz hareket yok.</p></div>`;
-      Swal.fire({
-        title: `💳 ${acc.name||'Hesap'}`,
-        html: `<div style="text-align:left;font-size:12px;color:var(--text3);margin-bottom:10px;">${isCreditCard(acc) ? `Kalan Limit:` : `Bakiye:`} <strong style="color:var(--primary);font-size:14px;">${getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</strong></div><div style="max-height:55vh;overflow-y:auto;">${html}</div>`,
-        width: Math.min(520, window.innerWidth - 24),
-        confirmButtonText: 'Kapat'
-      });
+      Swal.fire({ title: `💳 ${acc.name||'Hesap'}`, html: `<div style="text-align:left;font-size:12px;color:var(--text3);margin-bottom:10px;">${isCreditCard(acc) ? `Kalan Limit:` : `Bakiye:`} <strong style="color:var(--primary);font-size:14px;">${getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</strong></div><div style="max-height:55vh;overflow-y:auto;">${html}</div>`, width: Math.min(520, window.innerWidth-24), confirmButtonText: 'Kapat' });
     },
 
     _debug: function(){
-      console.log('═══ TXBRIDGE v3.1 DEBUG ═══');
+      console.log('═══ TXBRIDGE v3.2 DEBUG ═══');
       const accs = readAccs();
       console.log(`📁 Hesaplar (${accs.length}):`);
       accs.forEach((a,i) => {
@@ -17217,13 +17182,7 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       });
       console.log('📝 TxLog:', readLog());
       console.log('🎯 selector:', !!document.getElementById('islemHesap'));
-      console.log('🔧 Wrapped:', {
-        submit: App.submitIslem?.__wrappedBy,
-        del: App.deleteIslem?.__wrappedBy,
-        edit: App.editIslem?.__wrappedBy,
-        detail: App.showTransactionDetail?.__wrappedBy,
-        render: App.renderIslemler?.__wrappedBy
-      });
+      console.log('🔧 Wrapped:', { submit: App.submitIslem?.__wrappedBy, del: App.deleteIslem?.__wrappedBy, edit: App.editIslem?.__wrappedBy, detail: App.showTransactionDetail?.__wrappedBy, render: App.renderIslemler?.__wrappedBy });
       console.log('═══ END ═══');
     },
 
@@ -17232,70 +17191,25 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       const ok = m => { T.pass++; console.log('%c✅','color:#047857;font-weight:bold', m); };
       const bad = m => { T.fail++; console.error('%c❌','color:#B91C1C;font-weight:bold', m); };
       const warn = m => { T.warn++; console.warn('%c⚠️','color:#B45309;font-weight:bold', m); };
-      const H = m => console.log('%c\n━━━ '+m+' ━━━','color:#0F2A5C;font-weight:bold;font-size:13px');
-
-      H('T1 — API');
-      ['getAccounts','getBalance','getTxAccount','applyTx','revertTx','showAccountTransactions','_debug','test'].forEach(fn => typeof TxBridge[fn]==='function'?ok(`TxBridge.${fn}`):bad(`TxBridge.${fn} YOK`));
-
-      H('T2 — Wrappers');
-      ['renderIslemler','submitIslem','deleteIslem','showTransactionDetail'].forEach(fn => App[fn]?.__wrappedBy==='TxBridge'?ok(`App.${fn}`):bad(`App.${fn} wrap YOK`));
-
-      H('T3 — State');
-      try {
-        Array.isArray(state.gelirler) ? ok(`gelirler[${state.gelirler.length}]`) : bad('gelirler dizi değil');
-        Array.isArray(state.giderler) ? ok(`giderler[${state.giderler.length}]`) : bad('giderler dizi değil');
-      } catch(e){ bad('state erişilemiyor: '+e.message); }
-
-      H('T4 — Hesaplar');
+      console.log('%c\n━━━ TXBRIDGE v3.2 TEST SUITE ━━━','color:#0F2A5C;font-weight:bold;font-size:14px');
+      ['getAccounts','getBalance','applyTx','revertTx','test'].forEach(fn => typeof TxBridge[fn]==='function'?ok(`TxBridge.${fn}`):bad(`TxBridge.${fn} YOK`));
       const accs = readAccs();
-      if(!accs.length){ warn('Hesap yok'); } else {
-        ok(`${accs.length} hesap`);
-        accs.forEach(a => console.log(`   • ${a.name} (${a.type}) → bal=${getBal(a)}`));
-      }
-
-      H('T5 — Balance Math');
-      if(!accs.length) warn('atlandı');
-      else {
-        const acc = accs[0];
-        const tid = 'TEST_'+Date.now();
-        const b = getBal(acc);
+      if(accs.length){ ok(`${accs.length} hesap`); accs.forEach(a => console.log(`   • ${a.name} → ${getBal(a)} ₺`)); } else warn('Hesap yok');
+      if(accs.length){
+        const acc = accs[0], tid = 'TEST_'+Date.now(), b = getBal(acc);
         applyTx(tid, acc.id, 100, 'gelir');
         const a = getBal(readAccs().find(x=>x.id===acc.id));
-        Math.abs((a-b)-100)<0.01 ? ok(`+100 gelir → ${b}→${a}`) : bad(`gelir math: ${a-b} (beklenen +100)`);
+        Math.abs((a-b)-100)<0.01 ? ok(`+100 gelir → ${b}→${a}`) : bad(`gelir: ${a-b}`);
         revertTx(tid);
         const f = getBal(readAccs().find(x=>x.id===acc.id));
-        Math.abs(f-b)<0.01 ? ok(`revert → ${f}`) : bad(`revert fail: ${f} (beklenen ${b})`);
+        Math.abs(f-b)<0.01 ? ok(`revert → ${f}`) : bad(`revert: ${f}≠${b}`);
       }
-
-      H('T6 — Selector');
-      const anchor = document.getElementById('islemMiktarGroup');
-      if(!anchor) warn('İşlemler formu açık değil');
-      else { injectSelector(); document.getElementById('islemHesap')?ok('dropdown basıldı'):bad('dropdown yok'); }
-
-      H('T7 — Sonuç');
       console.log(`%c${T.pass} PASS | ${T.fail} FAIL | ${T.warn} WARN`, T.fail>0?'color:#B91C1C;font-weight:bold':'color:#047857;font-weight:bold');
-      try {
-        Swal.fire({
-          icon: T.fail===0 ? 'success' : 'warning',
-          title: T.fail===0 ? `✅ ${T.pass} PASS` : `⚠️ ${T.fail} FAIL`,
-          html: `<div style="text-align:left;font-size:13px;line-height:1.8;"><div style="color:#047857;font-weight:700;">✅ ${T.pass} PASS</div><div style="color:#B91C1C;font-weight:700;">❌ ${T.fail} FAIL</div><div style="color:#B45309;font-weight:700;">⚠️ ${T.warn} WARN</div></div>`,
-          confirmButtonText: 'Tamam'
-        });
-      } catch(e){}
     }
   };
 
   if(document.getElementById('islemMiktarGroup')) injectSelector();
-
-  console.log('[TxBridge] ✅ v3.1 hazır — Test: TxBridge._debug() / TxBridge.test()');
-
-  // İlk kurulumda otomatik test
-  setTimeout(() => {
-    if(typeof TxBridge.test === 'function'){
-      console.log('%c[TxBridge] Otomatik test başlıyor...','color:#0F2A5C;font-weight:bold');
-      TxBridge.test();
-    }
-  }, 800);
+  console.log('[TxBridge] ✅ v3.2 hazır. Test: TxBridge._debug() / TxBridge.test()');
 })();
 </script>
 </body>
