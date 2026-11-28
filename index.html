@@ -7632,31 +7632,53 @@ const App = {
   /* ══════════════════════════════════════
      DASHBOARD
   ══════════════════════════════════════ */
-
 async renderDashboard() {
   if (this._isRenderingDash) return;
   this._isRenderingDash = true;
 
   try {
+    const viewEl = document.getElementById('view');
+    if (!viewEl) return;
+
     const ayF      = Calc.ayFilter();
     const curKey   = SalaryMonth.currentKey();
     const curRange = SalaryMonth.range(curKey);
 
-    const ayGelir  = Calc._toplamGelirTum(ayF);
-    const ayGider  = Calc._toplamGiderTum(ayF);
+    const ayGelir  = Number(Calc._toplamGelirTum(ayF)) || 0;
+    const ayGider  = Number(Calc._toplamGiderTum(ayF)) || 0;
     const ayNet    = ayGelir - ayGider;
 
-    const alacakT  = Calc.aktifBorcAlacak('alacak');
-    const borcT    = Calc.aktifBorcAlacak('borc');
+    const alacakT  = Number(Calc.aktifBorcAlacak('alacak')) || 0;
+    const borcT    = Number(Calc.aktifBorcAlacak('borc'))   || 0;
     const netAV    = alacakT - borcT;
-    const baOzet   = Calc.borcAlacakOzet();
+    const baOzet   = Calc.borcAlacakOzet ? Calc.borcAlacakOzet() : { gram: 0, ceyrek: 0 };
 
-    const hesaplarArr    = Array.isArray(state.hesaplar) ? state.hesaplar : [];
-    const kartlarArr     = Array.isArray(state.kartlar)  ? state.kartlar  : [];
-    const hesaplarToplam = hesaplarArr.reduce((s, h) => s + (Number(h.bakiye) || 0), 0);
-    const kartlarBorc    = kartlarArr.reduce((s, k) => s + (Number(k.borc ?? k.bakiye) || 0), 0);
-    const kartlarNet     = -Math.abs(kartlarBorc);
-    const donemNetBakiye = ayNet + hesaplarToplam + netAV - Math.abs(kartlarBorc);
+    // localStorage -> ebha_accounts verisini gerçek şemaya göre oku
+    let ebhaList = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem('ebha_accounts') || '[]');
+      ebhaList = Array.isArray(parsed) ? parsed.filter(item => item && item.isActive !== false) : [];
+    } catch (_) {
+      ebhaList = [];
+    }
+
+    const kartlarArr  = ebhaList.filter(item => item.type === 'credit_card');
+    const hesaplarArr = ebhaList.filter(item => item.type !== 'credit_card');
+
+    const hesaplarToplam = hesaplarArr.reduce(
+      (s, h) => s + (Number(h.currentBalance ?? h.bakiye ?? h.openingBalance) || 0),
+      0
+    );
+
+    const kartlarBorc = kartlarArr.reduce((s, k) => {
+      const used = Number(k.usedLimit) || 0;
+      const bal  = Number(k.currentBalance) || 0;
+      return s + Math.max(used, bal);
+    }, 0);
+    const kartlarNet = -kartlarBorc;
+
+    // Dönem net bakiyesi: Dönem (gelir - gider) + hesaplar + net alacak/verecek - kart borcu
+    const donemNetBakiye = ayNet + hesaplarToplam + netAV - kartlarBorc;
 
     const araclar     = Vehicle.getUpcoming(45);
     const kmAktif     = Vehicle.getKmAktif();
@@ -7664,9 +7686,6 @@ async renderDashboard() {
 
     const tabs      = ['tum', 'gelir', 'gider', 'borc'];
     const tabLabels = { tum: 'Tümü', gelir: 'Gelir', gider: 'Gider', borc: 'Borç/Alacak' };
-
-    const viewEl = document.getElementById('view');
-    if (!viewEl) return;
 
     viewEl.innerHTML = `<div class="page-in">
       <div class="hero-card">
@@ -7855,10 +7874,6 @@ async renderDashboard() {
       Charts.bar('dashBarChart', Calc.aylikTrend(6));
       Charts.donut('dashDonutChart', Calc.kategoriGiderler(ayF));
     });
-
-    if (typeof this.renderRecentList === 'function') {
-      await this.renderRecentList();
-    }
   } finally {
     this._isRenderingDash = false;
   }
