@@ -16855,14 +16855,15 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
 </script>
 <script>
 /* ═══════════════════════════════════════════════════════════════
-   TX BRIDGE v3.3 — creditLimit / usedLimit / currentBalance şeması
+   TX BRIDGE v3.4 — Tek IIFE, doğru alanlar, kapsamlı teşhis
    ═══════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
-  if (window.TxBridge && window.TxBridge.__version === '3.3') { console.log('[TxBridge] v3.3 kurulu'); return; }
+  if (window.TxBridge && window.TxBridge.__version === '3.4') { console.log('[TxBridge] v3.4 kurulu'); return; }
   if (!window.App) { console.error('[TxBridge] ❌ App yok'); return; }
 
-  console.log('[TxBridge] 🔧 v3.3 kuruluyor...');
+  console.log('[TxBridge] 🔧 v3.4 kuruluyor...');
+  if (window.TxBridge) console.log('[TxBridge] ⚠️ Önceki sürüm:', window.TxBridge.__version, '— üzerine yazılacak');
 
   const LS_ACC='ebha_accounts', LS_TXLOG='ebha_accounts_txlog', LS_LAST='ebha_last_account_id';
   const readAccs  = () => { try { return JSON.parse(localStorage.getItem(LS_ACC)||'[]'); } catch(e){ return []; } };
@@ -16870,56 +16871,10 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   const readLog   = () => { try { return JSON.parse(localStorage.getItem(LS_TXLOG)||'{}'); } catch(e){ return {}; } };
   const writeLog  = l  => { try { localStorage.setItem(LS_TXLOG, JSON.stringify(l)); } catch(e){} };
 
-  // ═══════════ TEK SEFERLİK MİGRASYON: balance sahte alanını temizle ═══════════
-  (function migrate(){
-    const VK = 'ebha_accounts_migrated_v3.3';
-    if (localStorage.getItem(VK) === '1') return;
-    try {
-      // Yedek
-      localStorage.setItem('ebha_accounts_backup_v3.2', localStorage.getItem(LS_ACC) || '[]');
-      const accs = readAccs();
-      let changed = 0;
-      accs.forEach(a => {
-        // balance sahte — currentBalance veya creditLimit/usedLimit asıl
-        if ('balance' in a) {
-          delete a.balance;
-          changed++;
-        }
-        // banka hesabı için currentBalance yoksa openingBalance'dan türet
-        if (!('currentBalance' in a) || typeof a.currentBalance !== 'number') {
-          a.currentBalance = typeof a.openingBalance === 'number' ? a.openingBalance : 0;
-        }
-        // kredi kartı için usedLimit yoksa 0
-        if (/credit|kredi|card|kart/i.test(a.type||'') && typeof a.usedLimit !== 'number') {
-          a.usedLimit = 0;
-        }
-      });
-      if (changed) writeAccs(accs);
-      localStorage.setItem(VK, '1');
-      console.log(`[TxBridge] 🔧 Migration: ${changed} hesaptan sahte balance silindi (yedek: ebha_accounts_backup_v3.2)`);
-    } catch(e){ console.error('[TxBridge] migration hatası:', e); }
-  })();
-
-  const isCreditCard = acc => {
-    if(!acc) return false;
-    return /credit|kredi|card|kart/i.test((acc.type||'')+' '+(acc.kind||'')+' '+(acc.category||''));
-  };
-  // ★ YENİ ALAN SIRASI — creditLimit / usedLimit / currentBalance öne
-  const findLimitField = acc => {
-    for(const k of ['creditLimit','limit','krediLimiti','totalLimit','kartLimiti','maxLimit'])
-      if(typeof acc[k]==='number') return k;
-    return null;
-  };
-  const findUsedField = acc => {
-    for(const k of ['usedLimit','kullanilan','kullanim','used','spent','harcanan','borc','debt'])
-      if(typeof acc[k]==='number') return k;
-    return null;  // fallback yok — balance tehlikeli
-  };
-  const findBalField = acc => {
-    for(const k of ['currentBalance','bakiye','balance','amount','tutar','mevcut'])
-      if(typeof acc[k]==='number') return k;
-    return null;
-  };
+  const isCreditCard = acc => !!acc && /credit|kredi|card|kart/i.test((acc.type||'')+' '+(acc.kind||'')+' '+(acc.category||''));
+  const findLimitField = acc => { for(const k of ['creditLimit','limit','krediLimiti','totalLimit','maxLimit']) if(typeof acc[k]==='number') return k; return null; };
+  const findUsedField  = acc => { for(const k of ['usedLimit','kullanilan','kullanim','used','spent','harcanan','borc','debt']) if(typeof acc[k]==='number') return k; return null; };
+  const findBalField   = acc => { for(const k of ['currentBalance','bakiye','balance','amount','tutar','mevcut']) if(typeof acc[k]==='number') return k; return null; };
 
   const getBal = acc => {
     if(!acc) return 0;
@@ -16940,13 +16895,11 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       if(!uk && lk){ acc.usedLimit = 0; uk = 'usedLimit'; }
       if(uk){
         const before = Number(acc[uk])||0;
-        // gelir = ödeme → usedLimit azalır | gider = harcama → usedLimit artar
         const after = Math.max(0, before - delta);
         acc[uk] = after;
         return { before, after, field: uk, mode: 'credit' };
       }
     }
-    // Banka hesabı
     let bk = findBalField(acc);
     if(!bk){ acc.currentBalance = 0; bk = 'currentBalance'; }
     const before = Number(acc[bk])||0;
@@ -16954,17 +16907,10 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     return { before, after: acc[bk], field: bk, mode: 'bank' };
   };
 
-  // App içindeki state'e erişim (global state yok)
   const getAppState = () => {
-    try {
-      if (window.state) return window.state;
-      if (window.App && window.App.state) return window.App.state;
-      if (window.App && window.App._state) return window.App._state;
-    } catch(e){}
-    return null;
+    try { return window.state || window.App?.state || window.App?._state || null; } catch(e){ return null; }
   };
 
-  // State mirror — App içinde hesaplar tutuluyorsa güncelle
   const syncMirrors = (id, acc) => {
     try {
       [window.App, window.CRUD, window.AccountsBridge].filter(Boolean).forEach(t => {
@@ -16980,51 +16926,60 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     } catch(e){}
   };
 
-  // DOM fallback — class isimleri esnek
   const syncBankPanelDOM = () => {
     const accs = readAccs(), idSet = new Set(accs.map(a=>a.id));
+    let updated = 0;
     document.querySelectorAll('[data-account-id],[data-acc-id],[data-hesap-id],[data-id]').forEach(card => {
       const id = card.dataset.accountId || card.dataset.accId || card.dataset.hesapId || card.dataset.id;
       if(!id || !idSet.has(id)) return;
       const acc = accs.find(a => a.id === id); if(!acc) return;
       const balStr = getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
-      card.querySelectorAll('.balance,.bakiye,[data-balance],.account-balance,.acc-amount,.hesap-bakiye,.kalan-limit,.kalanLimit').forEach(el => { el.textContent = balStr + ' ₺'; });
+      const els = card.querySelectorAll('.balance,.bakiye,[data-balance],.account-balance,.acc-amount,.hesap-bakiye,.kalan-limit,.kalanLimit');
+      if(els.length) { els.forEach(el => { el.textContent = balStr + ' ₺'; }); updated++; }
       if(isCreditCard(acc)){
         const uk = findUsedField(acc), lk = findLimitField(acc);
         if(uk){ const used = Number(acc[uk])||0; card.querySelectorAll('.used,.kullanilan,.usedLimit,[data-used],.acc-used,.hesap-kullanilan').forEach(el => { el.textContent = used.toLocaleString('tr-TR') + ' ₺'; }); }
         if(lk){ const lim = Number(acc[lk])||0; card.querySelectorAll('.limit,.credit-limit,.creditLimit,[data-limit],.hesap-limit').forEach(el => { el.textContent = lim.toLocaleString('tr-TR') + ' ₺'; }); }
       }
     });
+    console.log(`[TxBridge] 🎨 DOM sync: ${updated} kart güncellendi`);
   };
 
   const refreshUI = () => {
     console.log('[TxBridge] 🔄 UI yenileniyor...');
     const called = [];
 
-    // 1. AccountsBridge API (varsa)
+    // 1. AccountsBridge — tüm olası metodlar
     if (window.AccountsBridge) {
-      ['refresh','reload','render','update','refreshUI','renderAccounts','renderList','loadAccounts']
-        .forEach(fn => { if(typeof window.AccountsBridge[fn]==='function'){ try{ window.AccountsBridge[fn](); called.push('AccountsBridge.'+fn); }catch(e){} } });
+      const abMethods = Object.keys(window.AccountsBridge).filter(k => typeof window.AccountsBridge[k] === 'function');
+      console.log('  📋 AccountsBridge metodları:', abMethods.join(', ') || '(yok)');
+      ['refresh','reload','render','update','refreshUI','renderAccounts','renderList','loadAccounts','init','load','renderPanel','updateUI']
+        .forEach(fn => {
+          if(typeof window.AccountsBridge[fn]==='function'){
+            try { window.AccountsBridge[fn](); called.push('AccountsBridge.'+fn); }
+            catch(e){ console.warn('  ⚠️ AccountsBridge.'+fn, ':', e.message); }
+          }
+        });
     }
 
     // 2. App render metodları
     ['renderHesaplar','renderAccounts','renderHesapList','reloadHesaplar','renderBank','_renderAccounts','renderBankPanel','renderHesapPage','renderHesapPanel']
       .forEach(n => { if(typeof App[n]==='function'){ try{ App[n](); called.push('App.'+n); }catch(e){} } });
 
-    // 3. Aktif sayfa hesaplar/bank ise loadPage ile tamamen yenile
-    if (App.currentPage === 'hesaplar' || App.currentPage === 'bank' || App.currentPage === 'hesap') {
-      if (typeof App.loadPage === 'function') {
+    // 3. Aktif sayfa hesaplar ise loadPage
+    if (['hesaplar','bank','hesap'].includes(App.currentPage)){
+      if (typeof App.loadPage === 'function'){
         try { App.loadPage(App.currentPage); called.push('App.loadPage('+App.currentPage+')'); } catch(e){}
       }
     }
 
-    // 4. CustomEvent yayınla
+    // 4. CustomEvent
     ['accounts:updated','accounts:changed','balance:updated','tx:applied','bank:refresh']
       .forEach(evt => { try{ window.dispatchEvent(new CustomEvent(evt,{detail:{ts:Date.now()}})); }catch(e){} });
 
-    // 5. DOM sync (gecikmeli — render async olabilir)
-    setTimeout(syncBankPanelDOM, 80);
-    setTimeout(syncBankPanelDOM, 350);
+    // 5. DOM sync (gecikmeli)
+    setTimeout(syncBankPanelDOM, 100);
+    setTimeout(syncBankPanelDOM, 400);
 
     console.log('[TxBridge] 🔄 Yenilendi:', called.length ? called.join(', ') : 'sadece DOM sync');
   };
@@ -17108,20 +17063,19 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     }, 30);
   };
 
-  // ─── WRAPPERS ───
-  if(typeof App.renderIslemler === 'function' && !App.renderIslemler.__wrappedBy){
+  // ─── WRAPPERS — marker: TxBridge-v34 (force re-wrap) ───
+  if(typeof App.renderIslemler === 'function' && App.renderIslemler.__wrappedBy !== 'TxBridge-v34'){
     const orig = App.renderIslemler;
     App.renderIslemler = async function(){ const r = await orig.apply(this, arguments); setTimeout(injectSelector, 0); return r; };
-    App.renderIslemler.__wrappedBy = 'TxBridge';
+    App.renderIslemler.__wrappedBy = 'TxBridge-v34';
   }
-  if(typeof App.submitIslem === 'function' && !App.submitIslem.__wrappedBy){
+  if(typeof App.submitIslem === 'function' && App.submitIslem.__wrappedBy !== 'TxBridge-v34'){
     const orig = App.submitIslem;
     App.submitIslem = async function(){
       const sel = document.getElementById('islemHesap');
       const accId = sel ? sel.value : '';
       const tip = (document.getElementById('islemTipHidden')?.value) || App._islemTip || 'gelir';
       const capturedAmount = parseFloat(document.getElementById('islemMiktar')?.value) || 0;
-      // state global yoksa App.state dene
       const st = getAppState();
       let before = [];
       try { before = (tip==='gelir'?(st?.gelirler||[]):(st?.giderler||[])).map(x=>x.id); } catch(e){}
@@ -17129,11 +17083,7 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       const result = await orig.apply(this, arguments);
       if(accId){
         let newTx = null;
-        try {
-          const st2 = getAppState();
-          const list = tip==='gelir'?(st2?.gelirler||[]):(st2?.giderler||[]);
-          newTx = list.find(x => !beforeSet.has(x.id));
-        } catch(e){}
+        try { const st2 = getAppState(); const list = tip==='gelir'?(st2?.gelirler||[]):(st2?.giderler||[]); newTx = list.find(x => !beforeSet.has(x.id)); } catch(e){}
         const amount = newTx ? Number(newTx.miktar) : capturedAmount;
         const txId = newTx ? newTx.id : ('acc_tx_'+Date.now()+'_'+Math.random().toString(36).slice(2,8));
         if(amount > 0){
@@ -17146,31 +17096,27 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       }
       return result;
     };
-    App.submitIslem.__wrappedBy = 'TxBridge';
+    App.submitIslem.__wrappedBy = 'TxBridge-v34';
   }
-  if(typeof App.deleteIslem === 'function' && !App.deleteIslem.__wrappedBy){
+  if(typeof App.deleteIslem === 'function' && App.deleteIslem.__wrappedBy !== 'TxBridge-v34'){
     const orig = App.deleteIslem;
     App.deleteIslem = async function(id){
       const r = await orig.apply(this, arguments);
       if(revertTx(id)) console.log(`[TxBridge] ♻️ İşlem ${id} silindi → geri alındı`);
       return r;
     };
-    App.deleteIslem.__wrappedBy = 'TxBridge';
+    App.deleteIslem.__wrappedBy = 'TxBridge-v34';
   }
-  if(typeof App.showTransactionDetail === 'function' && !App.showTransactionDetail.__wrappedBy){
+  if(typeof App.showTransactionDetail === 'function' && App.showTransactionDetail.__wrappedBy !== 'TxBridge-v34'){
     const orig = App.showTransactionDetail;
     App.showTransactionDetail = async function(id, tip){
       const r = await orig.apply(this, arguments);
       setTimeout(() => {
-        // Fallback: txId uydurma olabilir → miktar+tip ile eşleştir
         let entry = readLog()[id];
         if(!entry){
           const st = getAppState();
           const tx = st ? ((st.gelirler||[]).find(x=>x.id==id) || (st.giderler||[]).find(x=>x.id==id)) : null;
-          if(tx){
-            const matches = Object.entries(readLog()).filter(([k,e]) => e.amount == tx.miktar && e.tip == tip);
-            if(matches.length) entry = matches[matches.length-1][1];
-          }
+          if(tx){ const matches = Object.entries(readLog()).filter(([k,e]) => e.amount == tx.miktar && e.tip == tip); if(matches.length) entry = matches[matches.length-1][1]; }
         }
         if(!entry) return;
         const popup = document.querySelector('.swal2-popup'); if(!popup) return;
@@ -17194,9 +17140,9 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       }, 25);
       return r;
     };
-    App.showTransactionDetail.__wrappedBy = 'TxBridge';
+    App.showTransactionDetail.__wrappedBy = 'TxBridge-v34';
   }
-  if(typeof App.editIslem === 'function' && !App.editIslem.__wrappedBy){
+  if(typeof App.editIslem === 'function' && App.editIslem.__wrappedBy !== 'TxBridge-v34'){
     const orig = App.editIslem;
     App.editIslem = async function(id){
       const oldEntry = readLog()[id];
@@ -17220,12 +17166,11 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       console.log(`[TxBridge] ✏️ Düzenlendi: ${acc.name} ${result.field} ${result.before}→${result.after}`);
       return r;
     };
-    App.editIslem.__wrappedBy = 'TxBridge';
+    App.editIslem.__wrappedBy = 'TxBridge-v34';
   }
 
-  // ─── PUBLIC API ───
   window.TxBridge = {
-    __version: '3.3',
+    __version: '3.4',
     getAccounts: readAccs,
     getBalance: getBal,
     getTxAccount: txId => readLog()[txId] || null,
@@ -17249,19 +17194,25 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     },
 
     _debug: function(){
-      console.log('═══ TXBRIDGE v3.3 DEBUG ═══');
+      console.log('═══ TXBRIDGE v3.4 DEBUG ═══');
       const accs = readAccs();
       console.log(`📁 Hesaplar (${accs.length}):`);
       accs.forEach((a,i) => {
         console.log(`  [${i}] ${a.name||'İsimsiz'} | type=${a.type}`);
         console.log('      RAW:', JSON.parse(JSON.stringify(a)));
-        console.log(`      isCredit=${isCreditCard(a)} | used=${findUsedField(a)}(${accs[i][findUsedField(a)]}) | limit=${findLimitField(a)}(${accs[i][findLimitField(a)]}) | bal=${findBalField(a)}(${accs[i][findBalField(a)]}) | getBal=${getBal(a)}`);
+        console.log(`      isCredit=${isCreditCard(a)} | limit=${findLimitField(a)}(${a[findLimitField(a)]}) | used=${findUsedField(a)}(${a[findUsedField(a)]}) | bal=${findBalField(a)}(${a[findBalField(a)]}) | getBal=${getBal(a)}`);
       });
       console.log('📝 TxLog:', readLog());
       console.log('🎯 selector:', !!document.getElementById('islemHesap'));
       console.log('📄 currentPage:', App.currentPage);
-      console.log('🔧 Wrapped:', { submit: App.submitIslem?.__wrappedBy, del: App.deleteIslem?.__wrappedBy, edit: App.editIslem?.__wrappedBy, detail: App.showTransactionDetail?.__wrappedBy, render: App.renderIslemler?.__wrappedBy });
-      console.log('🔗 AccountsBridge:', window.AccountsBridge ? Object.keys(window.AccountsBridge).filter(k=>typeof window.AccountsBridge[k]==='function') : 'YOK');
+      console.log('🔧 Wrapped:', {
+        submit: App.submitIslem?.__wrappedBy, del: App.deleteIslem?.__wrappedBy,
+        edit: App.editIslem?.__wrappedBy, detail: App.showTransactionDetail?.__wrappedBy,
+        render: App.renderIslemler?.__wrappedBy
+      });
+      if (window.AccountsBridge) {
+        console.log('🔗 AccountsBridge metodları:', Object.keys(window.AccountsBridge).filter(k=>typeof window.AccountsBridge[k]==='function'));
+      } else { console.log('🔗 AccountsBridge YOK'); }
       console.log('═══ END ═══');
     },
 
@@ -17270,50 +17221,48 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       const ok = m => { T.pass++; console.log('%c✅','color:#047857;font-weight:bold', m); };
       const bad = m => { T.fail++; console.error('%c❌','color:#B91C1C;font-weight:bold', m); };
       const warn = m => { T.warn++; console.warn('%c⚠️','color:#B45309;font-weight:bold', m); };
-      console.log('%c\n━━━ TXBRIDGE v3.3 TEST SUITE ━━━','color:#0F2A5C;font-weight:bold;font-size:14px');
+      console.log('%c\n━━━ TXBRIDGE v3.4 TEST ━━━','color:#0F2A5C;font-weight:bold;font-size:14px');
 
       const accs = readAccs();
-      if(accs.length){ ok(`${accs.length} hesap`); accs.forEach(a => console.log(`   • ${a.name} (${a.type}) → getBal=${getBal(a)} | fields: used=${findUsedField(a)}, limit=${findLimitField(a)}, bal=${findBalField(a)}`)); } else warn('Hesap yok');
+      if(!accs.length){ warn('Hesap yok'); return; }
+      ok(`${accs.length} hesap`);
+      accs.forEach(a => console.log(`   • ${a.name} (${a.type}) → bal=${getBal(a)} | limit=${findLimitField(a)} | used=${findUsedField(a)} | balField=${findBalField(a)}`));
 
-      // Kredi kartı doğrulama
+      // Kredi kartı testi
       const cc = accs.find(a => isCreditCard(a));
       if(cc){
-        ok(`Kredi kartı bulundu: ${cc.name}`);
-        findLimitField(cc) ? ok(`creditLimit alanı: ${findLimitField(cc)}`) : bad('creditLimit YOK');
-        findUsedField(cc) ? ok(`usedLimit alanı: ${findUsedField(cc)}`) : bad('usedLimit YOK');
-      } else warn('Kredi kartı yok');
-
-      // Banka doğrulama
-      const bank = accs.find(a => !isCreditCard(a));
-      if(bank){
-        ok(`Banka hesabı: ${bank.name}`);
-        findBalField(bank) ? ok(`balance alanı: ${findBalField(bank)}`) : bad('bakiye alanı YOK');
-      } else warn('Banka hesabı yok');
-
-      // Etki testi — kredi kartı
-      if(cc){
-        const lk = findLimitField(cc), uk = findUsedField(cc);
-        const beforeUsed = Number(cc[uk])||0;
-        const tid = 'TEST_CC_'+Date.now();
-        applyTx(tid, cc.id, 100, 'gider');  // gider → kullanılan artar
-        const afterUsed = Number(readAccs().find(x=>x.id===cc.id)[uk])||0;
-        Math.abs((afterUsed-beforeUsed)-100) < 0.01 ? ok(`kredi gider +100 → usedLimit ${beforeUsed}→${afterUsed}`) : bad(`kredi gider math: ${afterUsed-beforeUsed} (beklenen +100)`);
-        revertTx(tid);
-        const restored = Number(readAccs().find(x=>x.id===cc.id)[uk])||0;
-        Math.abs(restored-beforeUsed) < 0.01 ? ok(`revert → usedLimit ${restored}`) : bad(`revert: ${restored}≠${beforeUsed}`);
+        ok(`Kredi kartı: ${cc.name}`);
+        findLimitField(cc) ? ok(`  creditLimit=(${findLimitField(cc)}:${cc[findLimitField(cc)]})`) : bad('  creditLimit YOK');
+        findUsedField(cc) ? ok(`  usedLimit=(${findUsedField(cc)}:${cc[findUsedField(cc)]})`) : bad('  usedLimit YOK');
+        const uk = findUsedField(cc);
+        if (uk){
+          const beforeUsed = Number(cc[uk])||0;
+          const tid = 'TEST_CC_'+Date.now();
+          applyTx(tid, cc.id, 100, 'gider');
+          const afterUsed = Number(readAccs().find(x=>x.id===cc.id)[uk])||0;
+          Math.abs((afterUsed-beforeUsed)-100) < 0.01 ? ok(`  +100 gider → usedLimit ${beforeUsed}→${afterUsed}`) : bad(`  gider math: ${afterUsed-beforeUsed} (beklenen +100)`);
+          revertTx(tid);
+          const restored = Number(readAccs().find(x=>x.id===cc.id)[uk])||0;
+          Math.abs(restored-beforeUsed) < 0.01 ? ok(`  revert → ${restored}`) : bad(`  revert: ${restored}≠${beforeUsed}`);
+        }
       }
 
-      // Etki testi — banka
+      // Banka testi
+      const bank = accs.find(a => !isCreditCard(a));
       if(bank){
+        ok(`Banka: ${bank.name}`);
         const bk = findBalField(bank);
-        const beforeBal = Number(bank[bk])||0;
-        const tid = 'TEST_BANK_'+Date.now();
-        applyTx(tid, bank.id, 100, 'gelir');
-        const afterBal = Number(readAccs().find(x=>x.id===bank.id)[bk])||0;
-        Math.abs((afterBal-beforeBal)-100) < 0.01 ? ok(`banka gelir +100 → ${bk} ${beforeBal}→${afterBal}`) : bad(`banka gelir math: ${afterBal-beforeBal}`);
-        revertTx(tid);
-        const restored = Number(readAccs().find(x=>x.id===bank.id)[bk])||0;
-        Math.abs(restored-beforeBal) < 0.01 ? ok(`revert → ${bk} ${restored}`) : bad(`revert: ${restored}≠${beforeBal}`);
+        bk ? ok(`  balance=(${bk}:${bank[bk]})`) : bad('  balance YOK');
+        if (bk){
+          const beforeBal = Number(bank[bk])||0;
+          const tid = 'TEST_BANK_'+Date.now();
+          applyTx(tid, bank.id, 100, 'gelir');
+          const afterBal = Number(readAccs().find(x=>x.id===bank.id)[bk])||0;
+          Math.abs((afterBal-beforeBal)-100) < 0.01 ? ok(`  +100 gelir → ${bk} ${beforeBal}→${afterBal}`) : bad(`  gelir math: ${afterBal-beforeBal}`);
+          revertTx(tid);
+          const restored = Number(readAccs().find(x=>x.id===bank.id)[bk])||0;
+          Math.abs(restored-beforeBal) < 0.01 ? ok(`  revert → ${restored}`) : bad(`  revert: ${restored}≠${beforeBal}`);
+        }
       }
 
       console.log(`%c${T.pass} PASS | ${T.fail} FAIL | ${T.warn} WARN`, T.fail>0?'color:#B91C1C;font-weight:bold':'color:#047857;font-weight:bold');
@@ -17322,7 +17271,7 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   };
 
   if(document.getElementById('islemMiktarGroup')) injectSelector();
-  console.log('[TxBridge] ✅ v3.3 hazır — creditLimit/usedLimit/currentBalance şeması');
+  console.log('[TxBridge] ✅ v3.4 hazır — creditLimit/usedLimit/currentBalance şeması, marker: TxBridge-v34');
 })();
 </script>
 </body>
