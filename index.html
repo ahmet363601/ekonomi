@@ -16852,16 +16852,32 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   }
 })();
 /* ═══════════════════════════════════════════════════════════════
-   TX BRIDGE v1.1 — Hesap ↔ İşlem Entegrasyonu
+   TXBRIDGE v2.0 — Hesap ↔ İşlem Entegrasyonu + Self-Test
    Namespace: TxBridge (AccountsBridge çakışmasını önler)
-   Yapıştırma: <script> EN SONU, App tanımından sonra
    ═══════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
-  if (window.TxBridge) { console.log('[TxBridge] already installed'); return; }
-  if (!window.App)     { console.error('[TxBridge] ❌ App bulunamadı — App tanımlandıktan sonra çalıştır'); return; }
 
-  console.log('[TxBridge] 🔧 Kuruluyor...');
+  // ── Erken çıkışlar ──
+  if (window.TxBridge && window.TxBridge.__version === '2.0') {
+    console.log('[TxBridge] v2.0 zaten kurulu');
+    return;
+  }
+  if (!window.App) {
+    console.error('[TxBridge] ❌ App yok — App tanımlandıktan SONRA çalıştır');
+    return;
+  }
+
+  console.log('[TxBridge] 🔧 v2.0 kuruluyor...');
+
+  // ── Eski wrapper tespiti ──
+  const submitSrc = App.submitIslem.toString();
+  if (submitSrc.includes('[AccountsBridge]')) {
+    console.error('[TxBridge] 🚨 ESKİ AccountsBridge v1.0 AKTİF!');
+    console.error('[TxBridge] Önce HTML\'den eski kodu sil, sonra F5 yap.');
+    console.error('[TxBridge] Şu an kurulum atlanıyor (double-apply riski).');
+    return;
+  }
 
   const LS_ACC   = 'ebha_accounts';
   const LS_TXLOG = 'ebha_accounts_txlog';
@@ -16916,17 +16932,14 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   }
 
   function refreshUI(){
-    // App içi hesap render metodları
-    ['renderHesaplar','renderAccounts','renderHesapList','reloadHesaplar','renderBank','_renderAccounts','renderAccountsPage']
+    ['renderHesaplar','renderAccounts','renderHesapList','reloadHesaplar','renderBank','_renderAccounts']
       .forEach(n => { if (typeof App[n] === 'function') { try { App[n](); } catch(e){} } });
-    // Global bank modülleri
-    ['BankModule','HesapModule','Bank','Accounts','BankPanel']
-      .forEach(m => {
-        const mod = window[m];
-        if (!mod) return;
-        ['reload','refresh','render','renderList','renderPanel','updateUI']
-          .forEach(fn => { if (typeof mod[fn] === 'function') { try { mod[fn](); } catch(e){} } });
+    ['BankModule','HesapModule','Bank','Accounts','BankPanel'].forEach(m => {
+      const mod = window[m]; if (!mod) return;
+      ['reload','refresh','render','renderList'].forEach(fn => {
+        if (typeof mod[fn] === 'function') { try { mod[fn](); } catch(e){} }
       });
+    });
     try { window.dispatchEvent(new CustomEvent('accounts:updated')); } catch(e){}
   }
 
@@ -16934,15 +16947,13 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     if (document.getElementById('islemHesapGroup')) return;
     const anchor = document.getElementById('islemMiktarGroup');
     if (!anchor || !anchor.parentNode) return;
-
     const accs = readAccs();
     const div = document.createElement('div');
     div.className = 'form-group';
     div.id = 'islemHesapGroup';
-
     if (!accs.length){
       div.innerHTML = `<div class="alert alert-warning" style="margin:0;padding:10px 12px;font-size:12px;">
-        <i class="fas fa-info-circle"></i><span>Hesap yok — <strong>Hesaplar</strong> sayfasından ekleyin.</span></div>`;
+        <i class="fas fa-info-circle"></i><span>Hesap yok — Hesaplar sayfasından ekleyin.</span></div>`;
     } else {
       const lastUsed = localStorage.getItem(LS_LAST) || '';
       div.innerHTML = `
@@ -16954,167 +16965,125 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
             const icon = /credit|kredi/i.test(a.type||'') ? '💳' : /saving|birikim/i.test(a.type||'') ? '🏦' : '💰';
             return `<option value="${a.id}" ${a.id===lastUsed?'selected':''}>${icon} ${a.name || 'İsimsiz'} · ${bal} ₺</option>`;
           }).join('')}
-        </select>
-      `;
+        </select>`;
     }
-    // Miktar'ın ÜSTÜNE koy
     anchor.parentNode.insertBefore(div, anchor);
-    console.log('[TxBridge] ✅ Hesap dropdown eklendi');
   }
 
-  // ── WRAP: renderIslemler → dropdown enjekte et ──
-  const _origRender = App.renderIslemler;
-  if (typeof _origRender === 'function'){
-    App.renderIslemler = async function(){
-      const r = await _origRender.apply(this, arguments);
-      setTimeout(injectSelector, 0);
-      return r;
-    };
+  // ── WRAP: renderIslemler ──
+  if (typeof App.renderIslemler === 'function' && !App.renderIslemler.__wrappedBy) {
+    const orig = App.renderIslemler;
+    App.renderIslemler = async function(){ const r = await orig.apply(this, arguments); setTimeout(injectSelector, 0); return r; };
+    App.renderIslemler.__wrappedBy = 'TxBridge';
   }
 
-  // ── WRAP: submitIslem → başarıysa hesaba işle ──
-  const _origSubmit = App.submitIslem;
-  if (typeof _origSubmit === 'function'){
+  // ── WRAP: submitIslem ──
+  if (typeof App.submitIslem === 'function' && !App.submitIslem.__wrappedBy) {
+    const orig = App.submitIslem;
     App.submitIslem = async function(){
-      // ÖNCE yakala — re-render olursa selector kaybolabilir
       const sel = document.getElementById('islemHesap');
       const accId = sel ? sel.value : '';
       const tip = (document.getElementById('islemTipHidden')?.value) || App._islemTip || 'gelir';
-
-      const before = new Set(
-        (tip === 'gelir' ? state.gelirler : state.giderler).map(x => x.id)
-      );
-
-      const result = await _origSubmit.apply(this, arguments);
-
+      const capturedAmount = parseFloat(document.getElementById('islemMiktar')?.value) || 0;
+      let before = [];
+      try { before = (tip === 'gelir' ? state.gelirler : state.giderler).map(x => x.id); } catch(e){}
+      const beforeSet = new Set(before);
+      const result = await orig.apply(this, arguments);
       if (accId){
-        const list = tip === 'gelir' ? state.gelirler : state.giderler;
-        const newTx = list.find(x => !before.has(x.id));
-        if (newTx && Number(newTx.miktar) > 0){
-          const eff = applyTx(newTx.id, accId, Number(newTx.miktar), tip);
+        let newTx = null;
+        try {
+          const list = tip === 'gelir' ? state.gelirler : state.giderler;
+          newTx = list.find(x => !beforeSet.has(x.id));
+        } catch(e){}
+        // State erişilemiyorsa form'dan yakalanan miktarı kullan
+        const amount = newTx ? Number(newTx.miktar) : capturedAmount;
+        const txId = newTx ? newTx.id : ('acc_tx_' + Date.now() + '_' + Math.random().toString(36).slice(2,8));
+        if (amount > 0){
+          const eff = applyTx(txId, accId, amount, tip);
           if (eff !== null){
             const acc = readAccs().find(a => a.id === accId);
-            console.log(`[TxBridge] ✅ ${tip} ${newTx.miktar} ₺ → ${acc?.name} | yeni bakiye: ${getBal(acc)} ₺`);
+            console.log(`[TxBridge] ✅ ${tip} ${amount} ₺ → ${acc?.name} | yeni bakiye: ${getBal(acc)} ₺`);
           }
-        } else {
-          console.warn('[TxBridge] Yeni tx state\'de bulunamadı — state güncellenmedi olabilir');
         }
       }
       return result;
     };
+    App.submitIslem.__wrappedBy = 'TxBridge';
   }
 
-  // ── WRAP: deleteIslem → silindiyse geri al ──
-  const _origDel = App.deleteIslem;
-  if (typeof _origDel === 'function'){
+  // ── WRAP: deleteIslem ──
+  if (typeof App.deleteIslem === 'function' && !App.deleteIslem.__wrappedBy) {
+    const orig = App.deleteIslem;
     App.deleteIslem = async function(id){
-      const r = await _origDel.apply(this, arguments);
-      const stillActive = state.gelirler.some(x => x.id == id) || state.giderler.some(x => x.id == id);
-      let inArchive = false;
-      if (state.archives){
-        for (const k of Object.keys(state.archives)){
-          const a = state.archives[k];
-          if ((a.gelirler||[]).some(x => x.id == id) || (a.giderler||[]).some(x => x.id == id)){
-            inArchive = true; break;
-          }
-        }
-      }
-      if (!stillActive && !inArchive){
-        if (revertTx(id)) console.log(`[TxBridge] ♻️ İşlem ${id} silindi → bakiye geri alındı`);
-      }
+      const r = await orig.apply(this, arguments);
+      if (revertTx(id)) console.log(`[TxBridge] ♻️ İşlem ${id} silindi → bakiye geri alındı`);
       return r;
     };
+    App.deleteIslem.__wrappedBy = 'TxBridge';
   }
 
-  // ── WRAP: showTransactionDetail → dekontta hesap kartı ──
-  const _origDetail = App.showTransactionDetail;
-  if (typeof _origDetail === 'function'){
+  // ── WRAP: showTransactionDetail ──
+  if (typeof App.showTransactionDetail === 'function' && !App.showTransactionDetail.__wrappedBy) {
+    const orig = App.showTransactionDetail;
     App.showTransactionDetail = async function(id, tip){
-      const r = await _origDetail.apply(this, arguments);
+      const r = await orig.apply(this, arguments);
       setTimeout(() => {
-        const entry = readLog()[id];
-        if (!entry) return;
-        const popup = document.querySelector('.swal2-popup');
-        if (!popup) return;
+        const entry = readLog()[id]; if (!entry) return;
+        const popup = document.querySelector('.swal2-popup'); if (!popup) return;
         const html = popup.querySelector('.swal2-html-container');
         if (!html || html.querySelector('.tx-account-info')) return;
-        const acc = readAccs().find(a => a.id === entry.accountId);
-        if (!acc) return;
+        const acc = readAccs().find(a => a.id === entry.accountId); if (!acc) return;
         const icon = /credit|kredi/i.test(acc.type||'') ? '💳' : /saving|birikim/i.test(acc.type||'') ? '🏦' : '💰';
         const balStr = getBal(acc).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
         const card = document.createElement('div');
         card.className = 'tx-account-info';
         card.style.cssText = 'margin:0 0 12px;padding:11px 13px;background:var(--primary-light);border-radius:10px;border:1.5px solid var(--primary);display:flex;align-items:center;gap:10px;';
         card.innerHTML = `
-          <div style="font-size:20px;line-height:1;">${icon}</div>
+          <div style="font-size:20px;">${icon}</div>
           <div style="flex:1;min-width:0;">
-            <div style="font-size:10px;color:var(--primary);font-weight:700;text-transform:uppercase;letter-spacing:.5px;opacity:.8;">Bu işlemin hesabı</div>
-            <div style="font-weight:800;font-size:13.5px;color:var(--primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${acc.name||'İsimsiz'}</div>
+            <div style="font-size:10px;color:var(--primary);font-weight:700;text-transform:uppercase;">Bu işlemin hesabı</div>
+            <div style="font-weight:800;font-size:13.5px;color:var(--primary);">${acc.name||'İsimsiz'}</div>
           </div>
           <div style="text-align:right;">
-            <div style="font-size:9.5px;color:var(--text3);font-weight:700;text-transform:uppercase;">Güncel</div>
+            <div style="font-size:9.5px;color:var(--text3);font-weight:700;">GÜNCEL</div>
             <div style="font-weight:800;font-size:12px;color:var(--primary);">${balStr} ₺</div>
-          </div>
-        `;
+          </div>`;
         html.insertBefore(card, html.firstChild);
       }, 25);
       return r;
     };
-  }
-
-  // ── WRAP: editIslem → miktar/tip değiştiyse delta uygula ──
-  const _origEdit = App.editIslem;
-  if (typeof _origEdit === 'function'){
-    App.editIslem = async function(id){
-      const oldEntry = readLog()[id];
-      const r = await _origEdit.apply(this, arguments);
-      if (!oldEntry) return r;
-      const newTx = state.gelirler.find(x => x.id == id) || state.giderler.find(x => x.id == id);
-      if (!newTx) return r;
-      const accs = readAccs();
-      const acc = accs.find(a => a.id === oldEntry.accountId);
-      if (!acc) return r;
-      const newTip = state.gelirler.some(x => x.id == id) ? 'gelir' : 'gider';
-      const newEff = effectOf(Number(newTx.miktar)||0, newTip);
-      setBal(acc, getBal(acc) - oldEntry.effect + newEff);
-      writeAccs(accs);
-      const log = readLog();
-      log[id] = { accountId: oldEntry.accountId, amount: newTx.miktar, tip: newTip, effect: newEff, ts: Date.now() };
-      writeLog(log);
-      refreshUI();
-      console.log(`[TxBridge] ✏️ İşlem ${id} düzenlendi → fark: ${newEff - oldEntry.effect} ₺`);
-      return r;
-    };
+    App.showTransactionDetail.__wrappedBy = 'TxBridge';
   }
 
   // ── PUBLIC API ──
   window.TxBridge = {
+    __version: '2.0',
     getAccounts: readAccs,
     getBalance: getBal,
-    getTxAccount: function(txId){ return readLog()[txId] || null; },
+    getTxAccount: (txId) => readLog()[txId] || null,
     applyTx, revertTx, refreshUI, injectSelector,
 
     showAccountTransactions: function(accountId){
       const acc = readAccs().find(a => a.id === accountId);
       if (!acc) { Swal.fire({ icon:'warning', title:'Hesap bulunamadı', timer:1800, showConfirmButton:false }); return; }
       const log = readLog();
-      const items = Object.entries(log)
-        .filter(([_, e]) => e.accountId === accountId)
-        .map(([txId, e]) => {
-          const tx = state.gelirler.find(x => x.id == txId) || state.giderler.find(x => x.id == txId);
-          return tx ? { tx, e } : null;
-        })
-        .filter(Boolean)
-        .sort((a,b) => dayjs(b.tx.tarih).valueOf() - dayjs(a.tx.tarih).valueOf());
-      const html = items.length
-        ? items.map(({tx, e}) => `
+      let items = Object.entries(log).filter(([_,e]) => e.accountId === accountId);
+      const rows = items.map(([txId, e]) => {
+        let tx = null;
+        try {
+          tx = state.gelirler.find(x => x.id == txId) || state.giderler.find(x => x.id == txId);
+        } catch(err){}
+        return { txId, e, tx };
+      });
+      const html = rows.length
+        ? rows.map(({e, tx}) => `
             <div class="tx-item">
               <div class="tx-icon ${e.tip}"><i class="fas fa-${e.tip==='gelir'?'arrow-down':'arrow-up'}"></i></div>
               <div class="tx-info">
-                <div class="tx-title">${UI.escHtml(tx.kategori||'İşlem')}</div>
-                <div class="tx-date">${dayjs(tx.tarih).format('DD MMM YYYY')}${tx.aciklama?' · '+UI.escHtml(tx.aciklama):''}</div>
+                <div class="tx-title">${UI && UI.escHtml ? UI.escHtml(tx?.kategori||'İşlem') : (tx?.kategori||'İşlem')}</div>
+                <div class="tx-date">${tx && dayjs ? dayjs(tx.tarih).format('DD MMM YYYY') : new Date(e.ts).toLocaleDateString('tr-TR')}${tx?.aciklama?' · '+tx.aciklama:''}</div>
               </div>
-              <div class="tx-amount ${e.tip==='gelir'?'pos':'neg'}">${e.tip==='gelir'?'+':'−'}${Number(tx.miktar).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</div>
+              <div class="tx-amount ${e.tip==='gelir'?'pos':'neg'}">${e.tip==='gelir'?'+':'−'}${Number(e.amount).toLocaleString('tr-TR',{minimumFractionDigits:2})} ₺</div>
             </div>`).join('')
         : `<div class="empty-state"><i class="fas fa-inbox"></i><p>Henüz hareket yok.</p></div>`;
       Swal.fire({
@@ -17130,15 +17099,135 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
 
     _debug: function(){
       console.log('=== TXBRIDGE DEBUG ===');
-      console.log('Hesaplar:', readAccs());
-      console.log('Tx Log:', readLog());
-      console.log('lastAcc:', localStorage.getItem(LS_LAST));
-      console.log('selector var mı:', !!document.getElementById('islemHesap'));
+      console.log('Accounts:', readAccs());
+      console.log('TxLog:', readLog());
+      console.log('lastAccId:', localStorage.getItem(LS_LAST));
+      console.log('selector:', !!document.getElementById('islemHesap'));
+      console.log('submitIslem wrapped:', App.submitIslem.__wrappedBy);
     }
   };
 
   if (document.getElementById('islemMiktarGroup')) injectSelector();
-  console.log('[TxBridge] ✅ v1.1 hazır. Test: TxBridge._debug()');
+
+  console.log('[TxBridge] ✅ v2.0 hazır — Test: TxBridge._debug() veya TxBridge.test()');
+
+  // ═══════════════════════════════════════════════════════════════
+  // OTOMATİK TEST SUITE
+  // ═══════════════════════════════════════════════════════════════
+  window.TxBridge.test = async function(){
+    const T = { pass: 0, fail: 0, warn: 0 };
+    const ok   = (m) => { T.pass++; console.log('%c✅ PASS','color:#047857;font-weight:bold', m); };
+    const bad  = (m) => { T.fail++; console.error('%c❌ FAIL','color:#B91C1C;font-weight:bold', m); };
+    const warn = (m) => { T.warn++; console.warn('%c⚠️ WARN','color:#B45309;font-weight:bold', m); };
+    const H    = (m) => console.log('%c\n━━━ '+m+' ━━━','color:#0F2A5C;font-weight:bold;font-size:13px');
+
+    H('T1 — API Bütünlüğü');
+    ['getAccounts','getBalance','getTxAccount','applyTx','revertTx','showAccountTransactions','_debug','test']
+      .forEach(fn => typeof TxBridge[fn] === 'function' ? ok(`TxBridge.${fn}`) : bad(`TxBridge.${fn} YOK`));
+
+    H('T2 — Wrapper Marker');
+    ['renderIslemler','submitIslem','deleteIslem','showTransactionDetail']
+      .forEach(fn => App[fn]?.__wrappedBy === 'TxBridge' ? ok(`App.${fn}.__wrappedBy=TxBridge`) : bad(`App.${fn} wrap YOK`));
+
+    H('T3 — State Erişimi');
+    try {
+      if (Array.isArray(state.gelirler)) ok(`state.gelirler [${state.gelirler.length}]`);
+      else bad('state.gelirler dizi değil');
+      if (Array.isArray(state.giderler)) ok(`state.giderler [${state.giderler.length}]`);
+      else bad('state.giderler dizi değil');
+    } catch(e){ bad('state erişilemiyor: ' + e.message); }
+
+    H('T4 — Hesaplar');
+    const accs = readAccs();
+    if (!accs.length) { warn('Hesap yok — testler için hesap oluştur'); }
+    else {
+      ok(`${accs.length} hesap yüklü`);
+      accs.forEach(a => console.log(`   • ${a.name} | type=${a.type} | bakiye=${getBal(a)} | id=${a.id}`));
+    }
+
+    H('T5 — Balance Math (gelir)');
+    if (!accs.length) warn('Hesap yok — atlandı');
+    else {
+      const testId = 'TEST_GELIR_' + Date.now();
+      const acc = accs[0];
+      const before = getBal(acc);
+      applyTx(testId, acc.id, 100, 'gelir');
+      const after = getBal(readAccs().find(a => a.id === acc.id));
+      if (Math.abs((after - before) - 100) < 0.01) ok(`applyTx +100 gelir → ${before}→${after}`);
+      else bad(`applyTx: beklenen +100, gelen ${after-before}`);
+      revertTx(testId);
+      const final = getBal(readAccs().find(a => a.id === acc.id));
+      if (Math.abs(final - before) < 0.01) ok(`revertTx → ${before} restore`);
+      else bad(`revertTx: beklenen ${before}, gelen ${final}`);
+    }
+
+    H('T6 — Balance Math (gider)');
+    if (!accs.length) warn('Hesap yok — atlandı');
+    else {
+      const testId = 'TEST_GIDER_' + Date.now();
+      const acc = accs[0];
+      const before = getBal(acc);
+      applyTx(testId, acc.id, 50, 'gider');
+      const after = getBal(readAccs().find(a => a.id === acc.id));
+      if (Math.abs((after - before) + 50) < 0.01) ok(`applyTx -50 gider → ${before}→${after}`);
+      else bad(`applyTx gider: beklenen -50, gelen ${after-before}`);
+      revertTx(testId);
+      const final = getBal(readAccs().find(a => a.id === acc.id));
+      if (Math.abs(final - before) < 0.01) ok(`revertTx restore`);
+      else bad(`revertTx restore fail`);
+    }
+
+    H('T7 — Revert İdempotency');
+    if (!accs.length) warn('atlandı');
+    else {
+      const r = revertTx('NONEXISTENT_' + Date.now());
+      if (r === false) ok('Olmayan tx revert → false');
+      else bad('Olmayan tx revert true döndürdü (beklenmedik)');
+    }
+
+    H('T8 — Selector Injection (form açıksa)');
+    const anchor = document.getElementById('islemMiktarGroup');
+    if (!anchor) warn('İşlemler formu açık değil — İşlemler sekmesine git ve tekrar test et');
+    else {
+      injectSelector();
+      document.getElementById('islemHesap') ? ok('islemHesap dropdown basıldı') : bad('Dropdown basılamadı');
+    }
+
+    H('T9 — Storage Anahtarları');
+    Object.keys(localStorage).filter(k => k.startsWith('ebha_')).forEach(k => {
+      const v = localStorage.getItem(k) || '';
+      console.log(`   • ${k} → ${v.length} byte`);
+    });
+    ok(`${Object.keys(localStorage).filter(k => k.startsWith('ebha_')).length} ebha_* anahtar`);
+
+    H('T10 — Sonuç');
+    console.log(`%c${T.pass} PASS | ${T.fail} FAIL | ${T.warn} WARN`, T.fail > 0 ? 'color:#B91C1C;font-weight:bold;font-size:14px' : 'color:#047857;font-weight:bold;font-size:14px');
+
+    // Özet modal
+    try {
+      Swal.fire({
+        icon: T.fail === 0 ? 'success' : (T.fail < 3 ? 'warning' : 'error'),
+        title: T.fail === 0 ? '✅ Tüm Testler Geçti' : '⚠️ Bazı Testler Başarısız',
+        html: `<div style="text-align:left;font-size:13px;line-height:1.8;">
+          <div style="color:#047857;font-weight:700;">✅ ${T.pass} PASS</div>
+          <div style="color:#B91C1C;font-weight:700;">❌ ${T.fail} FAIL</div>
+          <div style="color:#B45309;font-weight:700;">⚠️ ${T.warn} WARN</div>
+          <hr style="margin:10px 0;border:none;border-top:1px solid #ddd;">
+          <div style="font-size:11px;color:#666;">Detaylar console'da. Test için İşlemler sekmesinde gelir/gider ekle.</div>
+        </div>`,
+        confirmButtonText: 'Tamam'
+      });
+    } catch(e){}
+  };
+
+  // İlk kurulumda otomatik test başlat
+  setTimeout(() => {
+    if (typeof TxBridge.test === 'function') {
+      console.log('%c[TxBridge] Otomatik test başlıyor...', 'color:#0F2A5C;font-weight:bold');
+      TxBridge.test();
+    }
+  }, 600);
+
 })();
 </script>
 </body>
