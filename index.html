@@ -16762,7 +16762,19 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       var wrapper = document.createElement('div');
       wrapper.innerHTML = html.trim();
       var target = document.getElementById('main-content') || document.body;
-      target.insertBefore(wrapper.firstElementChild, target.firstChild);
+            var headerEl = document.getElementById('app-header');
+      var outerWrapper = document.getElementById('accPanelWrapper');
+      if (!outerWrapper) {
+        outerWrapper = document.createElement('div');
+        outerWrapper.id = 'accPanelWrapper';
+        outerWrapper.style.cssText = 'max-width:520px;margin:0 auto;padding:14px 14px 0;padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right));';
+        if (headerEl && headerEl.parentNode) {
+          headerEl.parentNode.insertBefore(outerWrapper, headerEl.nextSibling);
+        } else {
+          document.body.insertBefore(outerWrapper, document.body.firstChild);
+        }
+      }
+      outerWrapper.appendChild(wrapper.firstElementChild);
       console.log('[BANK] HTML panel eklendi');
     }
 
@@ -16774,8 +16786,63 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       if (sub) sub.textContent = list.length + ' hesap';
     };
     Accounts.ui.refresh();
+    // Sayfa gorunurlugu - sadece Islemler sayfasinda
+    function isIslemlerPage() {
+      var active = document.querySelector('.nav-btn.active');
+      if (active) {
+        var page = active.getAttribute('data-page') || '';
+        if (page.indexOf('islem') !== -1 || page.indexOf('işlem') !== -1 || page.indexOf('tx') !== -1) return true;
+      }
+      var title = document.getElementById('page-title');
+      if (title) {
+        var t = (title.textContent || '').toLowerCase();
+        if (t.indexOf('işlem') !== -1 || t.indexOf('islem') !== -1) return true;
+      }
+      return false;
+    }
 
+    function syncPanelVisibility() {
+      var w = document.getElementById('accPanelWrapper');
+      if (w) w.style.display = isIslemlerPage() ? '' : 'none';
+    }
+
+    if (window._accVisObs) window._accVisObs.disconnect();
+    window._accVisObs = new MutationObserver(syncPanelVisibility);
+    window._accVisObs.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    var titleWatch = document.getElementById('page-title');
+    if (titleWatch) window._accVisObs.observe(titleWatch, { childList: true, characterData: true, subtree: true });
+    syncPanelVisibility();
     console.log('[BANK] KURULUM TAMAM. Panel:', !!document.getElementById('accPanel'));
+        // Bridge - form entegrasyonu icin
+    window.AccountsBridge = {
+      list: function () {
+        if (!window.Accounts) return [];
+        return window.Accounts.getAll().filter(function (a) { return a.isActive; });
+      },
+      buildOptions: function (selectedId) {
+        var list = this.list();
+        if (!list.length) return '<option value="">Hesap yok - once hesap ekle</option>';
+        var html = '<option value="">- Hesap Sec -</option>';
+        list.forEach(function (a) {
+          var label = a.name;
+          if (a.type === 'credit_card') {
+            var avail = window.Accounts.availableLimit(a);
+            label += ' (KK - Kalan: ' + avail.toLocaleString('tr-TR', { maximumFractionDigits: 0 }) + ' TL)';
+          } else {
+            label += ' (' + (a.currentBalance || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 }) + ' TL)';
+          }
+          html += '<option value="' + a.id + '"' + (a.id === selectedId ? ' selected' : '') + '>' + label + '</option>';
+        });
+        return html;
+      },
+      apply: function (accountId, amount, txType) {
+        if (!window.Accounts || !accountId) return false;
+        var dir = (txType === 'gelir' || txType === 'income') ? 'income' : 'expense';
+        window.Accounts.apply(accountId, amount, dir);
+        if (window.Accounts.ui && window.Accounts.ui.refresh) window.Accounts.ui.refresh();
+        return true;
+      }
+    };
   }
 
   if (document.readyState === 'loading') {
