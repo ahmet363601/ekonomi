@@ -9711,9 +9711,7 @@ async araOdeme(id) {
       </div>`;
     }).join('');
   },
-
-
-  _buildFuelMonthlyHTML(s) {
+ _buildFuelMonthlyHTML(s) {
     if (!s.lpg.monthly.length) return '';
     const rows = s.lpg.monthly.slice(-6).map(m => `
       <div style="display:grid;grid-template-columns:auto 1fr auto auto auto auto;gap:6px;padding:8px 10px;font-size:10.5px;border-bottom:1px dashed var(--border);align-items:center;">
