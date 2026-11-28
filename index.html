@@ -2601,6 +2601,109 @@ input[type="month"].form-input,
   .lpg-panel-body { transition: none; }
   .lpg-panel-header::after { transition: none; }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   📦 LPG ARŞİV + SIFIRLAMA — Buton & Kart Stilleri
+   ═══════════════════════════════════════════════════════════════ */
+.lpg-secondary-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.lpg-secondary-btn {
+  flex: 1;
+  height: 38px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text2);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: var(--transition);
+  font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.lpg-secondary-btn:active { transform: scale(.96); }
+.lpg-secondary-btn.archive {
+  border-color: #7C3AED;
+  color: #7C3AED;
+  background: rgba(124,58,237,.06);
+}
+.lpg-secondary-btn.archive:hover { background: rgba(124,58,237,.12); }
+.lpg-secondary-btn.danger {
+  border-color: #B91C1C;
+  color: #B91C1C;
+  background: rgba(185,28,28,.05);
+}
+.lpg-secondary-btn.danger:hover { background: rgba(185,28,28,.10); }
+
+/* ─── Arşiv Kartı ─── */
+.lpg-archive-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid #7C3AED;
+  border-radius: 10px;
+  margin-bottom: 6px;
+  cursor: pointer;
+  transition: var(--transition);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.lpg-archive-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-xs);
+}
+.lpg-archive-card:active { transform: scale(.985); }
+.lpg-archive-icon {
+  width: 38px; height: 38px;
+  border-radius: 10px;
+  background: rgba(124,58,237,.12);
+  color: #7C3AED;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.lpg-archive-info { flex: 1; min-width: 0; }
+.lpg-archive-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lpg-archive-stats {
+  display: flex;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
+.lpg-archive-stats strong {
+  color: #7C3AED;
+  font-weight: 800;
+}
+
+/* ─── Dark mode ─── */
+@media (prefers-color-scheme: dark) {
+  .lpg-secondary-btn.archive { background: rgba(124,58,237,.12); }
+  .lpg-secondary-btn.danger  { background: rgba(239,68,68,.08); }
+  .lpg-archive-card { background: var(--surface); }
+  .lpg-archive-icon { background: rgba(124,58,237,.20); }
+}
 /* ═══════════════════════════════════════════════════════════════
    🛢️ AKARYAKIT — Çift Yakıt Form UI — v3.0
    ─────────────────────────────────────────────────────────────
@@ -4538,6 +4641,67 @@ input[type="month"].form-input,
 
 <!-- ═══════════════ CONTENT ═══════════════ -->
 <main id="main-content">
+  <!-- ═══════════════════════════════════════════════════════════
+     🔥 LPG ANALİZ PANELİ + ARŞİV + SIFIRLAMA
+     ═══════════════════════════════════════════════════════════ -->
+<div class="lpg-panel open" id="lpgPanel">
+  <div class="lpg-panel-header" onclick="LPG.toggle()">
+    <div class="lpg-panel-icon"><i class="fas fa-fire-flame-simple"></i></div>
+    <div class="lpg-panel-titles">
+      <div class="lpg-panel-title">LPG Analizi <span class="lpg-live-dot"></span></div>
+      <div class="lpg-panel-sub" id="lpgPanelSub">Yükleniyor…</div>
+    </div>
+  </div>
+  <div class="lpg-panel-body">
+    <div class="lpg-panel-inner">
+      <div class="lpg-period-chips" id="lpgPeriodChips">
+        <button class="lpg-period-chip active" data-period="30">Son 30 Gün</button>
+        <button class="lpg-period-chip" data-period="90">Son 3 Ay</button>
+        <button class="lpg-period-chip" data-period="180">Son 6 Ay</button>
+        <button class="lpg-period-chip" data-period="365">Son 1 Yıl</button>
+        <button class="lpg-period-chip" data-period="0">Tümü</button>
+      </div>
+
+      <div class="lpg-kpi-grid" id="lpgKpiGrid">
+        <div class="lpg-kpi k-tuketim"><div class="lpg-kpi-label"><i class="fas fa-gauge-high"></i> Toplam Tüketim</div><div class="lpg-kpi-value" id="lpgKpiTuketim">0 <small>L</small></div><div class="lpg-kpi-sub" id="lpgKpiTuketimSub">—</div></div>
+        <div class="lpg-kpi k-maliyet"><div class="lpg-kpi-label"><i class="fas fa-turkish-lira-sign"></i> Toplam Maliyet</div><div class="lpg-kpi-value" id="lpgKpiMaliyet">₺0</div><div class="lpg-kpi-sub" id="lpgKpiMaliyetSub">—</div></div>
+        <div class="lpg-kpi k-ortalama"><div class="lpg-kpi-label"><i class="fas fa-gas-pump"></i> Ort. Litre Fiyatı</div><div class="lpg-kpi-value" id="lpgKpiOrtFiyat">₺0<small>/L</small></div><div class="lpg-kpi-sub" id="lpgKpiOrtFiyatSub">—</div></div>
+        <div class="lpg-kpi k-menzil"><div class="lpg-kpi-label"><i class="fas fa-road"></i> Ort. Tüketim</div><div class="lpg-kpi-value" id="lpgKpiOrtTuketim">0<small>L/100</small></div><div class="lpg-kpi-sub" id="lpgKpiOrtTuketimSub">—</div></div>
+      </div>
+
+      <div class="lpg-chart-wrap">
+        <canvas id="lpgChart"></canvas>
+        <div class="lpg-chart-empty" id="lpgChartEmpty" style="display:none">
+          <i class="fas fa-chart-line"></i><span>Bu dönemde veri yok</span>
+        </div>
+      </div>
+
+      <!-- Ana aksiyonlar -->
+      <div class="lpg-actions-bar">
+        <button class="lpg-action-btn primary" onclick="LPG.openAddForm()"><i class="fas fa-plus"></i> Yeni LPG</button>
+        <button class="lpg-action-btn ghost" onclick="LPG.openHistory()"><i class="fas fa-list"></i> Geçmiş</button>
+        <button class="lpg-action-btn ghost" onclick="LPG.openArchiveList()"><i class="fas fa-box-archive"></i> Arşiv</button>
+      </div>
+
+      <!-- Arşiv + Sıfırlama -->
+      <div class="lpg-secondary-bar">
+        <button class="lpg-secondary-btn archive" onclick="LPG.archiveOnly()">
+          <i class="fas fa-box-archive"></i> Arşivle
+        </button>
+        <button class="lpg-secondary-btn danger" onclick="LPG.resetAndArchive()">
+          <i class="fas fa-rotate-left"></i> Sıfırla + Arşivle
+        </button>
+      </div>
+
+      <div class="lpg-recent-header">
+        <div class="lpg-recent-title"><i class="fas fa-clock-rotate-left"></i> Son Kayıtlar</div>
+        <span class="lpg-recent-count" id="lpgRecentCount">0</span>
+      </div>
+      <div id="lpgRecentList"></div>
+    </div>
+  </div>
+</div>
+<!-- ═══ LPG PANEL SONU ═══ -->
   <div id="view">
     <div class="spinner-wrap"><div class="spinner"></div></div>
   </div>
@@ -16132,6 +16296,433 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       await checkBackupReminder().catch(e => console.warn('[init] reminder:', e));
     } catch (e) { console.warn('[init] Arka plan görevleri:', e); }
   }, 1500);
+})();
+/* ═══════════════════════════════════════════════════════════════
+   🔥 LPG MODÜLÜ — Tam Dinamik + Arşiv + Sıfırlama
+   ═══════════════════════════════════════════════════════════════ */
+window.LPG = (function () {
+  const state = { period: 30, chart: null, loading: false, initialized: false };
+  const KEY = 'ebha_fuel_lpg_records';
+  const ARCHIVE_KEY = 'ebha_fuel_lpg_archive';
+
+  const fmtTL = n => '₺' + (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+  const fmtL  = n => (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+  const fmt1  = n => (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+  const fmtDate = d => dayjs(d).format('DD MMM YYYY');
+  const $ = id => document.getElementById(id);
+
+  // ═══ AKTİF VERİ ═══
+  function getRecords() {
+    try {
+      const a = JSON.parse(localStorage.getItem(KEY) || '[]');
+      return a.sort((x, y) => new Date(y.date) - new Date(x.date));
+    } catch { return []; }
+  }
+  function addRecord(rec) {
+    const a = JSON.parse(localStorage.getItem(KEY) || '[]');
+    rec.id = rec.id || 'lpg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    a.push(rec);
+    localStorage.setItem(KEY, JSON.stringify(a));
+    return rec;
+  }
+
+  // ═══ ARŞİV VERİSİ ═══
+  function getArchive() {
+    try { return JSON.parse(localStorage.getItem(ARCHIVE_KEY) || '[]'); }
+    catch { return []; }
+  }
+  function saveArchive(list) {
+    localStorage.setItem(ARCHIVE_KEY, JSON.stringify(list));
+  }
+
+  // ═══ ARŞİVLE (aktif → arşiv) ═══
+  function archiveCurrent(label) {
+    const recs = getRecords();
+    if (!recs.length) return { ok: false };
+    let totalL = 0, totalCost = 0, totalKm = 0;
+    recs.forEach(r => {
+      totalL += parseFloat(r.liters) || 0;
+      totalCost += parseFloat(r.amount) || 0;
+      totalKm += parseFloat(r.km) || 0;
+    });
+    const archive = getArchive();
+    archive.unshift({
+      id: 'arc_' + Date.now(),
+      label: label || dayjs().format('DD MMM YYYY — HH:mm'),
+      archivedAt: new Date().toISOString(),
+      records: recs,
+      stats: {
+        count: recs.length,
+        totalL: +totalL.toFixed(2),
+        totalCost: +totalCost.toFixed(2),
+        totalKm: +totalKm.toFixed(1)
+      }
+    });
+    saveArchive(archive);
+    localStorage.setItem(KEY, '[]');
+    return { ok: true, count: recs.length };
+  }
+
+  // ═══ SIFIRLA + ARŞİVLE ═══
+  async function resetAndArchive() {
+    const recs = getRecords();
+    if (!recs.length) {
+      Swal.fire({ icon: 'info', title: 'Kayıt yok', text: 'Sıfırlanacak LPG kaydı bulunmuyor.' });
+      return;
+    }
+    let totalL = 0, totalCost = 0;
+    recs.forEach(r => { totalL += parseFloat(r.liters) || 0; totalCost += parseFloat(r.amount) || 0; });
+
+    const c = await Swal.fire({
+      icon: 'warning',
+      title: '🔄 Sıfırla + Arşivle',
+      html: `
+        <div style="text-align:left;font-size:13px">
+          <p style="margin:0 0 10px"><strong>${recs.length}</strong> LPG kaydı arşive taşınacak ve aktif liste sıfırlanacak.</p>
+          <div style="background:linear-gradient(135deg,#F3E8FF,#E9D5FF);padding:12px;border-radius:10px;margin:10px 0;border-left:3px solid #7C3AED">
+            <div style="font-size:10px;color:#7C3AED;font-weight:800;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Arşive Gidecek</div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>Kayıt:</span><strong>${recs.length}</strong></div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>Toplam litre:</span><strong>${totalL.toFixed(2)} L</strong></div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-top:1px dashed rgba(124,58,237,.3);margin-top:4px;padding-top:6px"><span>Toplam tutar:</span><strong style="color:#6D28D9">₺${totalCost.toFixed(2)}</strong></div>
+          </div>
+          <div style="background:#ECFDF5;padding:10px;border-radius:8px;border-left:3px solid #047857;font-size:11.5px;color:#047857">
+            <i class="fas fa-shield-halved"></i> <strong>Veriler silinmez</strong> — arşivden geri yükleyebilirsin.
+          </div>
+        </div>`,
+      showCancelButton: true,
+      confirmButtonText: '<i class="fas fa-rotate-left"></i> Sıfırla + Arşivle',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#B91C1C',
+      cancelButtonColor: '#7B8A9E'
+    });
+    if (!c.isConfirmed) return;
+    const r = archiveCurrent('Sıfırlama — ' + dayjs().format('DD MMM YYYY HH:mm'));
+    if (r.ok) {
+      refresh();
+      Swal.fire({ icon: 'success', title: '✅ Arşivlendi', html: `<div style="font-size:13px">${r.count} kayıt arşive taşındı.<br><span style="color:#7C3AED;font-weight:700">Arşivden geri yükleyebilirsin.</span></div>`, timer: 2200, showConfirmButton: false });
+    }
+  }
+
+  // ═══ SADECE ARŞİVLE ═══
+  async function archiveOnly() {
+    const recs = getRecords();
+    if (!recs.length) {
+      Swal.fire({ icon: 'info', title: 'Kayıt yok', text: 'Arşivlenecek kayıt bulunmuyor.' });
+      return;
+    }
+    const c = await Swal.fire({
+      icon: 'question',
+      title: '📦 Arşivle',
+      html: `<div style="text-align:left;font-size:13px"><p><strong>${recs.length}</strong> kayıt arşive taşınacak ve aktif liste temizlenecek.</p><p style="color:#7b8a9e;font-size:11.5px;margin-top:8px">Arşivden dilediğin zaman geri yükleyebilirsin.</p></div>`,
+      showCancelButton: true,
+      confirmButtonText: '<i class="fas fa-box-archive"></i> Arşivle',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#7C3AED',
+      cancelButtonColor: '#7B8A9E'
+    });
+    if (!c.isConfirmed) return;
+    const r = archiveCurrent('Manuel Arşiv — ' + dayjs().format('DD MMM YYYY HH:mm'));
+    if (r.ok) {
+      refresh();
+      Swal.fire({ icon: 'success', title: 'Arşivlendi!', text: `${r.count} kayıt arşive taşındı.`, timer: 2000, showConfirmButton: false });
+    }
+  }
+
+  // ═══ ARŞİV LİSTESİ ═══
+  function openArchiveList() {
+    const archive = getArchive();
+    if (!archive.length) {
+      Swal.fire({
+        icon: 'info', title: 'Arşiv Boş',
+        html: `<div style="text-align:center;padding:20px 0"><i class="fas fa-box-archive" style="font-size:48px;color:#7C3AED;opacity:.3;display:block;margin-bottom:14px"></i><p style="font-size:13px;color:#3d4a5c;margin:0 0 8px">Henüz arşivlenmiş kayıt yok.</p><p style="font-size:11.5px;color:#7b8a9e;margin:0">"Arşivle" veya "Sıfırla + Arşivle" ile kayıtları buraya taşı.</p></div>`,
+        confirmButtonText: 'Tamam', confirmButtonColor: '#7C3AED'
+      });
+      return;
+    }
+    let totalArchived = 0;
+    archive.forEach(a => totalArchived += a.stats.count);
+    const cards = archive.map(a => `
+      <div class="lpg-archive-card" onclick="LPG.openArchiveDetail('${a.id}')">
+        <div class="lpg-archive-icon"><i class="fas fa-box-archive"></i></div>
+        <div class="lpg-archive-info">
+          <div class="lpg-archive-label">${a.label}</div>
+          <div class="lpg-archive-stats">
+            <span><strong>${a.stats.count}</strong> kayıt</span>
+            <span><strong>${a.stats.totalL.toFixed(1)}</strong> L</span>
+            <span><strong>₺${a.stats.totalCost.toFixed(0)}</strong></span>
+          </div>
+        </div>
+        <i class="fas fa-chevron-right" style="opacity:.3;font-size:11px"></i>
+      </div>`).join('');
+    Swal.fire({
+      title: '<i class="fas fa-box-archive" style="color:#7C3AED"></i> LPG Arşivi',
+      html: `<div style="text-align:left"><div style="background:linear-gradient(135deg,#F3E8FF,#E9D5FF);padding:10px 12px;border-radius:10px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:10px;color:#7C3AED;font-weight:800;text-transform:uppercase;letter-spacing:.4px">Toplam Arşiv</div><div style="font-size:16px;font-weight:900;color:#6D28D9;margin-top:2px">${totalArchived} kayıt · ${archive.length} arşiv</div></div><i class="fas fa-archive" style="font-size:26px;color:#7C3AED;opacity:.5"></i></div><div style="max-height:55vh;overflow-y:auto;padding-right:4px">${cards}</div></div>`,
+      width: 'min(720px, calc(100vw - 16px))',
+      showCloseButton: true,
+      showConfirmButton: false
+    });
+  }
+
+  // ═══ ARŞİV DETAY ═══
+  function openArchiveDetail(archiveId) {
+    const a = getArchive().find(x => x.id === archiveId);
+    if (!a) return;
+    const rows = a.records.map(r => {
+      const L = parseFloat(r.liters) || 0;
+      const C = parseFloat(r.amount) || 0;
+      const Km = parseFloat(r.km) || 0;
+      const Cn = parseFloat(r.consumption) || (Km > 0 && L > 0 ? (L / Km) * 100 : 0);
+      const P = parseFloat(r.pricePerLiter) || (L > 0 ? C / L : 0);
+      return `<div style="display:flex;justify-content:space-between;padding:10px;border-bottom:1px solid #dde3ec;font-size:12px"><div><div style="font-weight:700;color:#0b1527">${dayjs(r.date).format('DD MMM YYYY')}</div><div style="font-size:10.5px;color:#7b8a9e;margin-top:2px">${L.toFixed(1)}L · ₺${P.toFixed(2)}/L${Cn > 0 ? ' · ' + Cn.toFixed(1) + ' L/100' : ''}</div></div><div style="font-weight:800;color:#B91C1C">₺${C.toFixed(2)}</div></div>`;
+    }).join('');
+    Swal.fire({
+      title: '<i class="fas fa-box-archive" style="color:#7C3AED"></i> Arşiv Detayı',
+      html: `<div style="text-align:left"><div style="background:linear-gradient(135deg,#F3E8FF,#E9D5FF);padding:12px;border-radius:10px;margin-bottom:12px"><div style="font-size:12px;font-weight:800;color:#6D28D9">${a.label}</div><div style="font-size:10px;color:#7C3AED;margin-top:3px"><i class="fas fa-clock"></i> ${dayjs(a.archivedAt).format('DD MMM YYYY, HH:mm')}</div><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px"><div style="text-align:center;background:rgba(255,255,255,.6);padding:8px;border-radius:6px"><div style="font-size:9px;color:#7C3AED;font-weight:800">KAYIT</div><div style="font-size:15px;font-weight:900;color:#6D28D9">${a.stats.count}</div></div><div style="text-align:center;background:rgba(255,255,255,.6);padding:8px;border-radius:6px"><div style="font-size:9px;color:#7C3AED;font-weight:800">LİTRE</div><div style="font-size:15px;font-weight:900;color:#6D28D9">${a.stats.totalL.toFixed(1)}</div></div><div style="text-align:center;background:rgba(255,255,255,.6);padding:8px;border-radius:6px"><div style="font-size:9px;color:#7C3AED;font-weight:800">TUTAR</div><div style="font-size:15px;font-weight:900;color:#6D28D9">₺${a.stats.totalCost.toFixed(0)}</div></div></div></div><div style="max-height:40vh;overflow-y:auto;background:#f7f8fa;border-radius:8px;padding:4px">${rows}</div></div>`,
+      width: 'min(720px, calc(100vw - 16px))',
+      showCloseButton: true,
+      showConfirmButton: false,
+      showDenyButton: true,
+      denyButtonText: '<i class="fas fa-rotate-left"></i> Geri Yükle',
+      denyButtonColor: '#047857'
+    }).then(res => {
+      if (res.isDenied) restoreArchive(archiveId);
+    });
+  }
+
+  // ═══ GERİ YÜKLE ═══
+  async function restoreArchive(archiveId) {
+    const a = getArchive().find(x => x.id === archiveId);
+    if (!a) return;
+    const c = await Swal.fire({
+      icon: 'question',
+      title: '↩️ Geri Yükle',
+      html: `<div style="font-size:13px;text-align:left"><p><strong>${a.records.length}</strong> arşiv kaydı aktif listeye eklenecek.</p><p style="color:#7b8a9e;font-size:11.5px;margin-top:8px">Arşivden çıkarılacak, aktif panelde görünecek.</p></div>`,
+      showCancelButton: true,
+      confirmButtonText: 'Geri Yükle',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#047857'
+    });
+    if (!c.isConfirmed) return;
+    const current = getRecords();
+    const merged = [...current, ...a.records];
+    localStorage.setItem(KEY, JSON.stringify(merged));
+    saveArchive(getArchive().filter(x => x.id !== archiveId));
+    refresh();
+    Swal.fire({ icon: 'success', title: 'Geri Yüklendi!', text: `${a.records.length} kayıt aktif listeye eklendi.`, timer: 2000, showConfirmButton: false });
+  }
+
+  // ═══ FİLTRE ═══
+  function filterByPeriod(recs, days) {
+    if (!days || days <= 0) return recs;
+    const cut = dayjs().subtract(days, 'day').startOf('day');
+    return recs.filter(r => dayjs(r.date).isAfter(cut));
+  }
+
+  // ═══ İSTATİSTİK ═══
+  function computeStats(recs) {
+    const s = { totalL: 0, totalCost: 0, count: recs.length, avgPrice: 0, avgConsumption: 0, totalKm: 0 };
+    if (!recs.length) return s;
+    let sP = 0, cP = 0, sC = 0, cC = 0;
+    recs.forEach(r => {
+      const L = parseFloat(r.liters) || 0, C = parseFloat(r.amount) || 0;
+      const P = parseFloat(r.pricePerLiter) || (L > 0 ? C / L : 0);
+      const Km = parseFloat(r.km) || 0;
+      const Cn = parseFloat(r.consumption) || (Km > 0 && L > 0 ? (L / Km) * 100 : 0);
+      s.totalL += L; s.totalCost += C; s.totalKm += Km;
+      if (P > 0) { sP += P; cP++; } if (Cn > 0) { sC += Cn; cC++; }
+    });
+    s.avgPrice = cP ? sP / cP : 0;
+    s.avgConsumption = cC ? sC / cC : 0;
+    return s;
+  }
+
+  // ═══ RENDER ═══
+  function renderKPIs(s) {
+    const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+    const setH = (id, v) => { const e = $(id); if (e) e.innerHTML = v; };
+    setH('lpgKpiTuketim', fmtL(s.totalL) + ' <small>L</small>');
+    set('lpgKpiTuketimSub', s.count + ' kayıt');
+    set('lpgKpiMaliyet', fmtTL(s.totalCost));
+    set('lpgKpiMaliyetSub', s.count > 0 ? 'Ort. ' + fmtTL(s.totalCost / s.count) : '—');
+    setH('lpgKpiOrtFiyat', fmtTL(s.avgPrice) + '<small>/L</small>');
+    set('lpgKpiOrtFiyatSub', s.totalL > 0 ? fmtL(s.totalL) + ' L' : '—');
+    setH('lpgKpiOrtTuketim', fmt1(s.avgConsumption) + '<small>L/100</small>');
+    set('lpgKpiOrtTuketimSub', s.totalKm > 0 ? fmt1(s.totalKm) + ' km' : '—');
+  }
+
+  function renderChart(recs) {
+    const canvas = $('lpgChart'), empty = $('lpgChartEmpty');
+    if (!canvas || !empty) return;
+    if (typeof Chart === 'undefined') { canvas.style.display = 'none'; empty.style.display = 'flex'; return; }
+    if (state.chart) { try { state.chart.destroy(); } catch {} state.chart = null; }
+    if (!recs.length) { canvas.style.display = 'none'; empty.style.display = 'flex'; return; }
+    const monthly = {};
+    recs.forEach(r => {
+      const k = dayjs(r.date).format('YYYY-MM');
+      if (!monthly[k]) monthly[k] = { L: 0, C: 0 };
+      monthly[k].L += parseFloat(r.liters) || 0;
+      monthly[k].C += parseFloat(r.amount) || 0;
+    });
+    const keys = Object.keys(monthly).sort();
+    if (!keys.length) { canvas.style.display = 'none'; empty.style.display = 'flex'; return; }
+    canvas.style.display = 'block'; empty.style.display = 'none';
+    const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
+    state.chart = new Chart(canvas.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: keys.map(k => dayjs(k + '-01').format('MMM YY')),
+        datasets: [
+          { label: 'Litre (L)', data: keys.map(k => +monthly[k].L.toFixed(1)), backgroundColor: 'rgba(180,83,9,.75)', borderRadius: 6, yAxisID: 'y' },
+          { label: 'Maliyet (₺)', data: keys.map(k => +monthly[k].C.toFixed(2)), type: 'line', borderColor: '#0369A1', backgroundColor: 'rgba(3,105,161,.1)', borderWidth: 2, tension: .35, fill: true, yAxisID: 'y1' }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { labels: { boxWidth: 10, font: { size: 10, weight: '600' }, color: isDark ? '#B8C4D9' : '#7B8A9E', usePointStyle: true } } },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: isDark ? '#B8C4D9' : '#7B8A9E', font: { size: 9.5 } } },
+          y: { position: 'left', beginAtZero: true, grid: { color: isDark ? 'rgba(255,255,255,.08)' : 'rgba(15,42,92,.08)' }, ticks: { color: '#B45309', font: { size: 9.5, weight: '700' }, callback: v => v + 'L' } },
+          y1: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { color: '#0369A1', font: { size: 9.5, weight: '700' }, callback: v => '₺' + v } }
+        }
+      }
+    });
+  }
+
+  function renderRecent(recs) {
+    const list = $('lpgRecentList'), count = $('lpgRecentCount');
+    if (!list) return;
+    if (count) count.textContent = recs.length;
+    if (!recs.length) {
+      list.innerHTML = `<div class="lpg-empty"><div class="lpg-empty-icon"><i class="fas fa-gas-pump"></i></div><div class="lpg-empty-title">Henüz LPG kaydı yok</div><div class="lpg-empty-text">İlk LPG alımını ekle.</div><button class="lpg-empty-btn" onclick="LPG.openAddForm()"><i class="fas fa-plus"></i> İlk Kaydı Ekle</button></div>`;
+      return;
+    }
+    list.innerHTML = recs.slice(0, 5).map(r => {
+      const L = parseFloat(r.liters) || 0, C = parseFloat(r.amount) || 0, Km = parseFloat(r.km) || 0;
+      const Cn = parseFloat(r.consumption) || (Km > 0 && L > 0 ? (L / Km) * 100 : 0);
+      const P = parseFloat(r.pricePerLiter) || (L > 0 ? C / L : 0);
+      return `<div class="lpg-record" onclick="LPG.openDetail('${r.id}')"><div class="lpg-record-icon"><i class="fas fa-fire-flame-simple"></i></div><div class="lpg-record-info"><div class="lpg-record-top"><span class="lpg-record-date">${fmtDate(r.date)}</span><span class="lpg-record-cost">${fmtTL(C)}</span></div><div class="lpg-record-metrics"><span><strong>${fmtL(L)}L</strong></span><span>${fmtTL(P)}/L</span>${Km > 0 ? `<span>${fmt1(Km)} km</span>` : ''}${Cn > 0 ? `<span>${fmt1(Cn)} L/100</span>` : ''}</div></div></div>`;
+    }).join('');
+  }
+
+  function renderPanelSub(s) {
+    const el = $('lpgPanelSub');
+    if (!el) return;
+    el.textContent = !s.count ? 'Kayıt yok — analizi başlat' : `${s.count} kayıt · ${fmtL(s.totalL)} L · ${fmtTL(s.totalCost)}`;
+  }
+
+  function refresh() {
+    if (state.loading) return;
+    state.loading = true;
+    try {
+      const all = getRecords();
+      const f = filterByPeriod(all, state.period);
+      const s = computeStats(f);
+      renderPanelSub(s); renderKPIs(s); renderChart(f); renderRecent(f);
+    } catch (e) { console.error('[LPG] refresh:', e); }
+    finally { state.loading = false; }
+  }
+
+  // ═══ AÇ/KAPA ═══
+  function toggle() {
+    const p = $('lpgPanel'); if (!p) return;
+    p.classList.toggle('open');
+    if (p.classList.contains('open')) setTimeout(() => { if (state.chart) state.chart.resize(); }, 460);
+  }
+  function setPeriod(d) {
+    state.period = Number(d) || 0;
+    document.querySelectorAll('.lpg-period-chip').forEach(c => c.classList.toggle('active', Number(c.dataset.period) === state.period));
+    refresh();
+  }
+
+  // ═══ YENİ KAYIT ═══
+  async function openAddForm() {
+    if (typeof Swal === 'undefined') { alert('Swal2 yok'); return; }
+    const today = dayjs().format('YYYY-MM-DD');
+    const html = `<div style="display:flex;flex-direction:column;gap:10px;text-align:left"><label style="font-size:11px;font-weight:700">Tarih</label><input id="swal-lpg-date" type="date" class="swal2-input" value="${today}" style="margin:0;width:100%"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label style="font-size:11px;font-weight:700">Litre</label><input id="swal-lpg-liters" type="number" step="0.01" class="swal2-input" placeholder="0.00" style="margin:0;width:100%"></div><div><label style="font-size:11px;font-weight:700">Tutar (₺)</label><input id="swal-lpg-amount" type="number" step="0.01" class="swal2-input" placeholder="0.00" style="margin:0;width:100%"></div></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label style="font-size:11px;font-weight:700">Litre Fiyatı</label><input id="swal-lpg-price" type="number" step="0.01" class="swal2-input" placeholder="otomatik" style="margin:0;width:100%"></div><div><label style="font-size:11px;font-weight:700">KM (ops.)</label><input id="swal-lpg-km" type="number" step="1" class="swal2-input" placeholder="0" style="margin:0;width:100%"></div></div></div>`;
+    const res = await Swal.fire({
+      title: '<i class="fas fa-fire-flame-simple" style="color:#7C3AED"></i> Yeni LPG Kaydı',
+      html, showCancelButton: true, confirmButtonText: 'Kaydet', cancelButtonText: 'İptal',
+      confirmButtonColor: '#7C3AED', cancelButtonColor: '#7B8A9E',
+      didOpen: () => {
+        const L = $('swal-lpg-liters'), A = $('swal-lpg-amount'), P = $('swal-lpg-price');
+        const upd = () => { if (parseFloat(L.value) > 0 && parseFloat(A.value) > 0 && !P.dataset.manual) P.value = (parseFloat(A.value) / parseFloat(L.value)).toFixed(2); };
+        L.addEventListener('input', upd); A.addEventListener('input', upd);
+        P.addEventListener('input', () => { P.dataset.manual = '1'; });
+      },
+      preConfirm: () => {
+        const date = $('swal-lpg-date').value;
+        const L = parseFloat($('swal-lpg-liters').value) || 0;
+        const A = parseFloat($('swal-lpg-amount').value) || 0;
+        const P = parseFloat($('swal-lpg-price').value) || 0;
+        const Km = parseFloat($('swal-lpg-km').value) || 0;
+        if (!date) { Swal.showValidationMessage('Tarih zorunlu'); return false; }
+        if (L <= 0) { Swal.showValidationMessage('Litre > 0 olmalı'); return false; }
+        if (A <= 0 && P <= 0) { Swal.showValidationMessage('Tutar veya fiyat gir'); return false; }
+        const fa = A || (L * P), fp = P || (fa / L);
+        return { date, liters: L, amount: +fa.toFixed(2), pricePerLiter: +fp.toFixed(2), km: Km, consumption: Km > 0 ? +((L / Km) * 100).toFixed(2) : 0, category: 'LPG' };
+      }
+    });
+    if (res.isConfirmed && res.value) { addRecord(res.value); refresh(); console.log('✅ LPG kaydı eklendi'); }
+  }
+
+  // ═══ GEÇMİŞ ═══
+  function openHistory() {
+    const all = getRecords();
+    if (!all.length) { Swal.fire({ icon: 'info', title: 'Kayıt yok', text: 'Henüz LPG kaydı yok.' }); return; }
+    const rows = all.map(r => {
+      const L = parseFloat(r.liters) || 0, C = parseFloat(r.amount) || 0, Km = parseFloat(r.km) || 0;
+      const Cn = parseFloat(r.consumption) || (Km > 0 && L > 0 ? (L / Km) * 100 : 0);
+      const P = parseFloat(r.pricePerLiter) || (L > 0 ? C / L : 0);
+      return `<div style="display:flex;justify-content:space-between;padding:10px;border-bottom:1px solid #dde3ec;cursor:pointer" onclick="LPG.openDetail('${r.id}')"><div><div style="font-weight:700">${fmtDate(r.date)}</div><div style="font-size:11px;color:#7b8a9e">${fmtL(L)}L · ${fmtTL(P)}/L${Cn > 0 ? ' · ' + fmt1(Cn) + ' L/100' : ''}</div></div><div style="font-weight:800;color:#B91C1C">${fmtTL(C)}</div></div>`;
+    }).join('');
+    Swal.fire({ title: '<i class="fas fa-list"></i> LPG Geçmişi', html: `<div style="max-height:60vh;overflow-y:auto;text-align:left">${rows}</div>`, width: 'min(720px, calc(100vw - 16px))', showCloseButton: true, showConfirmButton: false });
+  }
+
+  // ═══ DETAY ═══
+  function openDetail(id) {
+    const r = getRecords().find(x => x.id === id);
+    if (!r) return;
+    const L = parseFloat(r.liters) || 0, C = parseFloat(r.amount) || 0, Km = parseFloat(r.km) || 0;
+    const Cn = parseFloat(r.consumption) || (Km > 0 && L > 0 ? (L / Km) * 100 : 0);
+    const P = parseFloat(r.pricePerLiter) || (L > 0 ? C / L : 0);
+    Swal.fire({
+      title: '<i class="fas fa-fire-flame-simple" style="color:#7C3AED"></i> LPG Detayı',
+      html: `<div style="text-align:left;font-size:13px"><div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #dde3ec"><span>Tarih</span><strong>${fmtDate(r.date)}</strong></div><div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #dde3ec"><span>Litre</span><strong>${fmtL(L)} L</strong></div><div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #dde3ec"><span>Fiyat</span><strong>${fmtTL(P)}/L</strong></div><div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #dde3ec"><span>Tutar</span><strong style="color:#B91C1C">${fmtTL(C)}</strong></div>${Km > 0 ? `<div style="display:flex;justify-content:space-between;padding:8px 0"><span>KM / Tüketim</span><strong>${fmt1(Km)} km · ${fmt1(Cn)} L/100</strong></div>` : ''}</div>`,
+      showDenyButton: true, confirmButtonText: 'Kapat', denyButtonText: 'Sil',
+      denyButtonColor: '#B91C1C', confirmButtonColor: '#0F2A5C'
+    }).then(res => {
+      if (res.isDenied) {
+        const all = JSON.parse(localStorage.getItem(KEY) || '[]').filter(x => x.id !== id);
+        localStorage.setItem(KEY, JSON.stringify(all));
+        refresh();
+      }
+    });
+  }
+
+  // ═══ INIT ═══
+  function init() {
+    if (state.initialized) return;
+    state.initialized = true;
+    if (typeof dayjs !== 'undefined' && dayjs.locale) dayjs.locale('tr');
+    document.querySelectorAll('.lpg-period-chip').forEach(c => c.addEventListener('click', () => setPeriod(c.dataset.period)));
+    const p = $('lpgPanel');
+    if (p && !p.classList.contains('open')) p.classList.add('open');
+    refresh();
+    setTimeout(() => { if (state.chart) state.chart.resize(); }, 500);
+  }
+
+  // Auto init
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+
+  return {
+    init, refresh, toggle, setPeriod,
+    openAddForm, openHistory, openDetail,
+    openArchiveList, openArchiveDetail, restoreArchive,
+    archiveOnly, resetAndArchive,
+    getRecords, addRecord, getArchive
+  };
 })();
 </script>
 </body>
