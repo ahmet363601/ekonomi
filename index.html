@@ -7775,18 +7775,20 @@ const App = {
   /* ── PAGE LOADER ── */
   async loadPage(name) {
   this.currentPage = name;
-  const titles = { dashboard: 'Dashboard', islemler: 'İşlemler', borcalacak: 'Borç & Alacak', gorevler: 'Görevler', rapor: 'Rapor', arsiv: 'Arşiv' };
+  const titles = { dashboard: 'Dashboard', islemler: 'İşlemler', borcalacak: 'Borç & Alacak', gorevler: 'Görevler', rapor: 'Rapor', arsiv: 'Arşiv', araclar: 'Araçlar', planlanan: 'Planlanan Giderler' };
   document.getElementById('page-title').textContent = titles[name] || name;
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === name));
   document.getElementById('view').innerHTML = '<div class="spinner-wrap"><div class="spinner"></div></div>';
 
   try {
-    if (name === 'dashboard')       await this.renderDashboard();
-    else if (name === 'islemler')   await this.renderIslemler();
-    else if (name === 'borcalacak') await this.renderBorcalacak();
-    else if (name === 'gorevler')   await this.renderGorevler();
-    else if (name === 'rapor')      await this.renderRapor();
-    else if (name === 'arsiv')      await this.renderArsiv();
+if (name === 'dashboard')       await this.renderDashboard();
+else if (name === 'islemler')   await this.renderIslemler();
+else if (name === 'borcalacak') await this.renderBorcalacak();
+else if (name === 'gorevler')   await this.renderGorevler();
+else if (name === 'rapor')      await this.renderRapor();
+else if (name === 'arsiv')      await this.renderArsiv();
+else if (name === 'araclar')    await this.renderAraclar();     // 🆕
+else if (name === 'planlanan')  await this.renderPlanlanan();   // 🆕
     /* Sayfa gezinmesi artık loglanmıyor — gürültü kaynağıydı.
        Geri isterseniz: await addLog('sayfa', name); */
   } catch (e) {
@@ -7800,8 +7802,6 @@ const App = {
       </div>`;
   }
 
-  /* 🔔 Sayfa değişiminde bildirimleri sessizce tazele (sayfa bloke olmasın) */
-  /* 🔔 Bildirimleri sadece ilgili sayfalarda ve 5 dakikada bir tazele */
   if (['dashboard', 'borcalacak', 'arsiv'].includes(name)) {
     const now = Date.now();
     const lastRefresh = parseInt(localStorage.getItem('last_notif_refresh') || '0', 10);
@@ -7814,6 +7814,21 @@ const App = {
       }, 150);
     }
   }
+},                                    // ← BURADA loadPage kapanır — VİRGÜL EKLENDİ
+
+/* ═══════════════════════════════════════════════════════════════
+   ARAÇLAR & PLANLANAN — loadPage async wrappers
+   ═══════════════════════════════════════════════════════════════ */
+async renderAraclar() {
+  document.getElementById('view').innerHTML = this.renderAraclarView();
+  // Grafikleri / akaryakıt panelini init et (varsa)
+  this.bindAraclarEvents();
+},
+
+async renderPlanlanan() {
+  document.getElementById('view').innerHTML = this.renderPlanlananView();
+  // Planlanan sayfasında chart/event binding gerekmez — inline onClick'lar yeterli.
+  this.bindPlanlananEvents();
 },
   /* ══════════════════════════════════════
      DASHBOARD
