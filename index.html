@@ -4718,6 +4718,190 @@ input[type="month"].form-input,
 .acc-empty-icon{background:rgba(74,123,200,.18);color:#93C5FD}
 .acc-transfer-info{background:rgba(74,123,200,.10)}
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   v6.1 — HEADER 6-BUTON + NAV + YENİ SAYFALAR
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Header 6 buton mobil uyumu */
+.header-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-shrink: 0;
+}
+.header-actions .header-btn {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.header-actions .header-btn::before { inset: -5px; } /* 44px tap target */
+
+@media (max-width: 420px) {
+  .header-actions { gap: 3px; }
+  .header-actions .header-btn { width: 30px; height: 30px; font-size: 12px; border-radius: 8px; }
+  #page-title { font-size: 17px; }
+}
+@media (max-width: 360px) {
+  .header-actions .header-btn { width: 28px; height: 28px; font-size: 11px; }
+  #page-title { font-size: 15.5px; }
+}
+
+/* 6 sekmeli bottom nav sığdırma */
+.nav-btn span { font-size: 9.5px; letter-spacing: 0; }
+@media (max-width: 400px) {
+  .nav-btn span { font-size: 9px; }
+  .nav-btn i    { font-size: 17px; }
+  .nav-btn      { padding: 6px 4px; }
+}
+@media (max-width: 350px) {
+  .nav-btn span { font-size: 8.5px; }
+  .nav-btn i    { font-size: 16px; }
+}
+
+/* ── MODAL CLOSE — iPhone standalone fix ── */
+.swal2-popup .swal2-close,
+.swal2-popup .swal2-close:focus {
+  position: absolute !important;
+  top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
+  right: 10px !important;
+  left: auto !important;
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 50% !important;
+  background: rgba(0,0,0,.06) !important;
+  color: var(--text2) !important;
+  font-size: 20px !important;
+  line-height: 1 !important;
+  z-index: 9999 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+}
+.swal2-popup .swal2-close:hover { background: rgba(0,0,0,.12) !important; }
+@media (max-width: 520px) {
+  .swal2-container { padding-top: calc(env(safe-area-inset-top, 0px) + 8px) !important; }
+}
+
+/* Full-screen detail modal */
+.swal2-popup.detail-popup {
+  max-width: 100vw !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+.detail-popup .swal2-title {
+  padding: calc(env(safe-area-inset-top,0px) + 14px) 54px 14px 18px !important;
+  margin: 0 !important;
+  border-bottom: 1px solid var(--border) !important;
+  font-size: 17px !important;
+  flex-shrink: 0 !important;
+}
+.detail-popup .swal2-html-container {
+  margin: 0 !important; padding: 16px !important;
+  flex: 1 1 auto !important; overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom,0px)) !important;
+}
+.detail-popup .swal2-actions {
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom,0px)) !important;
+  margin: 0 !important; border-top: 1px solid var(--border) !important;
+  flex-shrink: 0 !important; background: var(--surface) !important;
+}
+
+/* Detay satırları */
+.detail-row { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px dashed var(--border); font-size:13px; }
+.detail-row:last-child { border-bottom:none; }
+.detail-row .dl { color: var(--text3); font-weight:600; }
+.detail-row .dv { color: var(--text); font-weight:700; text-align:right; word-break:break-word; }
+.detail-tag {
+  display:inline-block; padding:2px 8px; border-radius:6px; font-size:10.5px; font-weight:700;
+  background: var(--primary-light); color: var(--primary); margin-right:4px;
+}
+.avans-badge {
+  display:inline-block; padding:2px 8px; border-radius:6px; font-size:10px; font-weight:800;
+  background: var(--warning-light); color: var(--warning); margin-left:4px;
+}
+
+/* ── ARAÇLAR SAYFASI ── */
+.vehicle-hero {
+  background: linear-gradient(135deg, #0F2A5C 0%, #1E3A8A 60%, #047857 140%);
+  border-radius: var(--radius);
+  padding: 18px 18px 16px;
+  color: #fff;
+  margin-bottom: 12px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(15,42,92,.22);
+}
+.vehicle-hero::after {
+  content: ''; position: absolute; top: -30%; right: -15%;
+  width: 180px; height: 180px; border-radius: 50%;
+  background: rgba(255,255,255,.07); pointer-events: none;
+}
+.vehicle-hero-name { font-family:'Inter',sans-serif; font-size:20px; font-weight:800; letter-spacing:-.5px; }
+.vehicle-hero-plate {
+  display:inline-block; margin-top:6px; padding:3px 10px; border-radius:6px;
+  background: rgba(255,255,255,.15); font-size:12px; font-weight:700; letter-spacing:.6px;
+}
+.vehicle-hero-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:14px; }
+.vehicle-hero-stat-label { font-size:10px; opacity:.75; text-transform:uppercase; letter-spacing:.5px; }
+.vehicle-hero-stat-value { font-family:'Inter',sans-serif; font-size:15px; font-weight:800; margin-top:3px; letter-spacing:-.3px; }
+
+.vehicle-info-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.vehicle-info-item { background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; }
+.vehicle-info-label { font-size:10px; color:var(--text3); text-transform:uppercase; letter-spacing:.4px; font-weight:700; }
+.vehicle-info-value { font-size:13px; font-weight:700; margin-top:3px; color:var(--text); }
+
+/* ── GÖREV KOMPAKT ── */
+.task-card-compact {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  margin-bottom: 6px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.task-card-compact:active { transform: scale(.985); background: var(--surface2); }
+.task-card-compact:hover  { border-color: var(--border-strong); box-shadow: var(--shadow-xs); }
+.task-card-compact .tc-check {
+  width: 20px; height: 20px; border-radius: 6px;
+  border: 2px solid var(--border-strong);
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0; font-size: 11px; color: transparent;
+  transition: var(--transition);
+}
+.task-card-compact.done .tc-check {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+.task-card-compact .tc-title {
+  flex: 1; min-width: 0; font-size: 13px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.task-card-compact.done .tc-title { text-decoration: line-through; color: var(--text3); }
+.task-card-compact .tc-meta { font-size: 10px; color: var(--text3); flex-shrink: 0; }
+
+.task-filters-compact {
+  display: flex; gap: 6px; overflow-x: auto;
+  padding-bottom: 8px; margin-bottom: 10px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.task-filters-compact::-webkit-scrollbar { display: none; }
+
+/* ── PLANLANAN SAYFASI ── */
+.plan-kategori-bar {
+  display: flex; justify-content: space-between;
+  font-size: 12px; font-weight: 600; margin-bottom: 4px;
+}
 </style>
 
 </head>
@@ -4727,14 +4911,16 @@ input[type="month"].form-input,
 <header id="app-header">
   <div class="inner">
     <h1 id="page-title">Dashboard</h1>
-    <div class="header-actions">
-      <button class="header-btn" onclick="App.openGlobalSearch()" title="Global Arama"><i class="fas fa-search"></i></button>
-      <button class="header-btn" id="notifBtn" onclick="App.openNotifications()" title="Bildirimler">
-        <i class="fas fa-bell"></i>
-      </button>
-      <button class="header-btn" onclick="App.openLogModal()" title="Loglar"><i class="fas fa-history"></i></button>
-      <button class="header-btn" onclick="App.openSettingsModal()" title="Ayarlar"><i class="fas fa-sliders-h"></i></button>
-    </div>
+<div class="header-actions">
+  <button class="header-btn" onclick="App.openGlobalSearch()" title="Arama"><i class="fas fa-search"></i></button>
+  <button class="header-btn" onclick="App.loadPage('rapor')" title="Rapor"><i class="fas fa-chart-bar"></i></button>
+  <button class="header-btn" onclick="App.loadPage('arsiv')" title="Arşiv"><i class="fas fa-archive"></i></button>
+  <button class="header-btn" id="notifBtn" onclick="App.openNotifications()" title="Bildirimler">
+    <i class="fas fa-bell"></i>
+  </button>
+  <button class="header-btn" onclick="App.openLogModal()" title="Loglar"><i class="fas fa-history"></i></button>
+  <button class="header-btn" onclick="App.openSettingsModal()" title="Ayarlar"><i class="fas fa-sliders-h"></i></button>
+</div>
   </div>
 </header>
 
@@ -4756,8 +4942,8 @@ input[type="month"].form-input,
       <span>Görevler</span>
       <span class="nav-badge" id="taskNavBadge" style="display:none;"></span>
     </button>
-    <button class="nav-btn"        data-page="rapor"       onclick="App.loadPage('rapor')"><i class="fas fa-chart-bar"></i><span>Rapor</span></button>
-    <button class="nav-btn"        data-page="arsiv"       onclick="App.loadPage('arsiv')"><i class="fas fa-archive"></i><span>Arşiv</span></button>
+    <button class="nav-btn"        data-page="araclar"     onclick="App.loadPage('araclar')"><i class="fas fa-car"></i><span>Araçlar</span></button>
+    <button class="nav-btn"        data-page="planlanan"   onclick="App.loadPage('planlanan')"><i class="fas fa-calendar-check"></i><span>Planlanan</span></button>
   </div>
 </nav>
 
