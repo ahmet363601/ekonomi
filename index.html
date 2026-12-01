@@ -4897,11 +4897,6 @@ input[type="month"].form-input,
 }
 .task-filters-compact::-webkit-scrollbar { display: none; }
 
-/* ── PLANLANAN SAYFASI ── */
-.plan-kategori-bar {
-  display: flex; justify-content: space-between;
-  font-size: 12px; font-weight: 600; margin-bottom: 4px;
-}
 </style>
 
 </head>
@@ -4943,7 +4938,6 @@ input[type="month"].form-input,
       <span class="nav-badge" id="taskNavBadge" style="display:none;"></span>
     </button>
     <button class="nav-btn"        data-page="araclar"     onclick="App.loadPage('araclar')"><i class="fas fa-car"></i><span>Araçlar</span></button>
-    <button class="nav-btn"        data-page="planlanan"   onclick="App.loadPage('planlanan')"><i class="fas fa-calendar-check"></i><span>Planlanan</span></button>
   </div>
 </nav>
 
@@ -7802,7 +7796,6 @@ const App = {
       else if (name === 'rapor')      await this.renderRapor();
       else if (name === 'arsiv')      await this.renderArsiv();
       else if (name === 'araclar')    await this.renderAraclar();
-      else if (name === 'planlanan')  await this.renderPlanlanan();
     } catch (e) {
       console.error(`[loadPage] ${name} hatası:`, e);
       document.getElementById('view').innerHTML = `
