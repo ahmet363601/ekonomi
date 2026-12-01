@@ -7829,8 +7829,1191 @@ const App = {
   },
 
 
+/* ═══════════════════════════════════════════════════════════════
+     ARAÇLAR + PLANLANAN GİDERLER (ARŞİV) + TRANSFER (TAM TEK BLOK)
+     ═══════════════════════════════════════════════════════════════ */
 
-/* ── Planlanan Giderler: Arşivleme & Tamamlanan Bölümü ── */
+  /* ── Ortak Biçimlendirme & Veri Köprüleri ── */
+  _fmtTL(n, decimals = 0) {
+    if (typeof Calc !== 'undefined' && typeof Calc.fmt === 'function' && decimals === 0) {
+      return Calc.fmt(n);
+    }
+    const num = Number(n);
+    const safe = Number.isFinite(num) ? num : 0;
+    return safe.toLocaleString('tr-TR', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    }) + ' ₺';
+  },
+
+  _toNum(val, fallback = 0) {
+    if (typeof val === 'number') return Number.isFinite(val) ? val : fallback;
+    if (val === null || val === undefined) return fallback;
+    if (typeof val !== 'string') return fallback;
+    const cleaned = val
+      .trim()
+      .replace(/\s+/g, '')
+      .replace(/₺|TL|km/gi, '')
+      .replace(/\.(?=\d{3}(?:\D|$))/g, '')
+      .replace(',', '.');
+    const parsed = parseFloat(cleaned);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  },
+
+  _esc(str) {
+    if (typeof UI !== 'undefined' && typeof UI.escHtml === 'function') {
+      return UI.escHtml(String(str ?? ''));
+    }
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  },
+
+  _safeDateStr(d) {
+    if (typeof dayjs === 'function') {
+      const parsed = d ? dayjs(d) : dayjs();
+      if (parsed.isValid()) return parsed.format('YYYY-MM-DD');
+    }
+    if (!d) return new Date().toISOString().slice(0, 10);
+    const s = String(d).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const dt = new Date(s);
+    return Number.isNaN(dt.getTime()) ? new Date().toISOString().slice(0, 10) : dt.toISOString().slice(0, 10);
+  },
+
+  _fmtEvrakTarihi(d, bosNot = 'Yapılmadı') {
+    if (!d || String(d).trim() === '') return bosNot;
+    if (typeof dayjs === 'function') {
+      const dt = dayjs(d);
+      if (dt.isValid()) {
+        const kalanGun = dt.startOf('day').diff(dayjs().startOf('day'), 'day');
+        const etiket = dt.format('DD MMM YY');
+        if (kalanGun < 0) return `${etiket} · Süresi Doldu (${Math.abs(kalanGun)}g)`;
+        if (kalanGun === 0) return `${etiket} · Bugün Son`;
+        if (kalanGun <= 30) return `${etiket} · ${kalanGun} gün kaldı`;
+        return etiket;
+      }
+    }
+    return this._esc(d);
+  },
+
+  _isEvrakKritik(d) {
+    if (!d || String(d).trim() === '') return false;
+    if (typeof dayjs === 'function') {
+      const dt = dayjs(d);
+      if (dt.isValid()) {
+        return dt.startOf('day').diff(dayjs().startOf('day'), 'day') <= 30;
+      }
+    }
+    return false;
+  },
+
+  _toast(msg, type = 'success') {
+    if (typeof showToast === 'function') {
+      try { showToast(msg, type); return; } catch (_) {}
+    }
+    if (typeof UI !== 'undefined' && typeof UI.toast === 'function') {
+      try { UI.toast(msg, type); return; } catch (_) {}
+    }
+  },
+
+  async _log(action, detail) {
+    if (typeof addLog === 'function') {
+      try { await addLog(action, detail); } catch (_) {}
+    }
+  },
+
+  async _persistKeys(keys = []) {
+    const fnMap = {
+      araclar: ['saveAraclar'],
+      hesaplar: ['saveHesaplar'],
+      islemler: ['saveIslemler'],
+      hatirlaticilar: ['saveHatirlaticilar']
+    };
+    const seen = new Set();
+    for (const k of keys) {
+      for (const fn of (fnMap[k] || [])) {
+        if (seen.has(fn)) continue;
+        seen.add(fn);
+        if (typeof window[fn] === 'function') {
+          try { await window[fn](); } catch (_) {}
+        }
+        if (typeof this[fn] === 'function') {
+          try { await this[fn](); } catch (_) {}
+        }
+      }
+    }
+    for (const fn of ['saveState', 'persist']) {
+      if (typeof this[fn] === 'function') {
+        try { await this[fn](); } catch (_) {}
+      }
+      if (typeof window[fn] === 'function') {
+        try { await window[fn](); } catch (_) {}
+      }
+    }
+  },
+
+  _getVehicles() {
+    if (typeof state !== 'undefined' && Array.isArray(state?.araclar)) return state.araclar;
+    return [];
+  },
+
+  _getReminders() {
+    if (typeof state !== 'undefined' && Array.isArray(state?.hatirlaticilar)) return state.hatirlaticilar;
+    return [];
+  },
+
+  _getVehicleMaintenanceList(v) {
+    if (!v) return [];
+    if (typeof Vehicle !== 'undefined' && typeof Vehicle.getBakimGecmisi === 'function') {
+      const list = Vehicle.getBakimGecmisi(v.id);
+      if (Array.isArray(list)) return list;
+    }
+    return Array.isArray(v.bakimGecmisi) ? v.bakimGecmisi : [];
+  },
+
+  /* ── Akaryakıt Kayıtlarından Tekil ve Tutarlı Güncel KM ── */
+  _getCurrentKm(vehicleId = null) {
+    let maxKm = 0;
+
+    if (typeof _getLastFuelKm === 'function') {
+      try {
+        const k1 = this._toNum(_getLastFuelKm(vehicleId), 0);
+        if (k1 > maxKm) maxKm = k1;
+      } catch (_) {}
+      try {
+        const k2 = this._toNum(_getLastFuelKm(), 0);
+        if (k2 > maxKm) maxKm = k2;
+      } catch (_) {}
+    }
+
+    const kaynaklar = [
+      typeof state !== 'undefined' ? state?.yakitKayitlari : null,
+      typeof state !== 'undefined' ? state?.akaryakitKayitlari : null,
+      typeof state !== 'undefined' ? state?.fuelLogs : null,
+      typeof state !== 'undefined' ? state?.lpgKayitlari : null,
+      typeof state !== 'undefined' ? state?.islemler : null,
+      typeof yakitKayitlari !== 'undefined' ? yakitKayitlari : null,
+      typeof islemler !== 'undefined' ? islemler : null
+    ];
+
+    kaynaklar.forEach((liste) => {
+      if (!Array.isArray(liste)) return;
+      liste.forEach((rec) => {
+        if (!rec || typeof rec !== 'object') return;
+        if (vehicleId && rec.aracId && String(rec.aracId) !== String(vehicleId)) return;
+        const aday = this._toNum(
+          rec.km ?? rec.guncelKm ?? rec.odometer ?? rec.sayacKm ?? rec.yakitKm,
+          0
+        );
+        if (aday > maxKm) maxKm = aday;
+      });
+    });
+
+    return Math.round(maxKm);
+  },
+
+  /* ── Tek Merkezli Bakım Hedef & Kalan/Geçen KM Hesaplayıcı ── */
+  _calcTargetKm({ sonKm = 0, hedefKm = 0, aralikKm = 10000 }) {
+    const h = Math.round(Math.max(0, this._toNum(hedefKm, 0)));
+    if (h > 0) return h;
+
+    const s = Math.round(Math.max(0, this._toNum(sonKm, 0)));
+    const a = Math.round(Math.max(100, this._toNum(aralikKm, 10000)));
+    return s > 0 ? s + a : 0;
+  },
+
+  _evaluateKmTarget({ currentKm = 0, sonKm = 0, hedefKm = 0, aralikKm = 10000 }) {
+    const guncel = Math.round(Math.max(0, this._toNum(currentKm, 0)));
+    const son = Math.round(Math.max(0, this._toNum(sonKm, 0)));
+    const aralik = Math.round(Math.max(100, this._toNum(aralikKm, 10000)));
+    const hedef = this._calcTargetKm({ sonKm: son, hedefKm, aralikKm: aralik });
+
+    if (hedef <= 0) {
+      return {
+        hasTarget: false,
+        hedefKm: 0,
+        sonKm: son,
+        aralikKm: aralik,
+        farkKm: null,
+        isOverdue: false,
+        isReached: false,
+        isDue: false,
+        isWarning: false,
+        ilerleme: 0,
+        durumMetni: 'Hedef KM girilmedi',
+        rozetMetni: 'Tanımsız',
+        renk: 'var(--text3)',
+        bg: 'var(--surface2, rgba(15,23,42,.04))',
+        border: 'var(--border)'
+      };
+    }
+
+    if (guncel <= 0) {
+      return {
+        hasTarget: true,
+        hedefKm: hedef,
+        sonKm: son,
+        aralikKm: aralik,
+        farkKm: null,
+        isOverdue: false,
+        isReached: false,
+        isDue: false,
+        isWarning: false,
+        ilerleme: 0,
+        durumMetni: `Hedef: ${hedef.toLocaleString('tr-TR')} km · Yakıt KM bekleniyor`,
+        rozetMetni: 'KM Yok',
+        renk: '#0369A1',
+        bg: 'rgba(3, 105, 161, 0.09)',
+        border: 'rgba(3, 105, 161, 0.28)'
+      };
+    }
+
+    const farkKm = hedef - guncel;
+    const isOverdue = farkKm < 0;
+    const isReached = farkKm === 0;
+    const isDue = farkKm <= 0;
+    const isWarning = !isDue && farkKm <= 1000;
+
+    const baslangic = son > 0 && son < hedef ? son : Math.max(0, hedef - aralik);
+    const toplamAdim = Math.max(1, hedef - baslangic);
+    const ilerleme = isDue
+      ? 100
+      : Math.min(100, Math.max(0, Math.round(((guncel - baslangic) / toplamAdim) * 100)));
+
+    let durumMetni = '';
+    let rozetMetni = '';
+
+    if (isOverdue) {
+      durumMetni = `${Math.abs(farkKm).toLocaleString('tr-TR')} km geçti! (Hedef: ${hedef.toLocaleString('tr-TR')} km)`;
+      rozetMetni = 'HEDEF GELDİ';
+    } else if (isReached) {
+      durumMetni = `Hedef KM'ye tam ulaşıldı! (Hedef: ${hedef.toLocaleString('tr-TR')} km)`;
+      rozetMetni = 'HEDEF GELDİ';
+    } else {
+      durumMetni = `${farkKm.toLocaleString('tr-TR')} km kaldı (Hedef: ${hedef.toLocaleString('tr-TR')} km)`;
+      rozetMetni = isWarning ? 'YAKLAŞTI' : 'NORMAL';
+    }
+
+    if (isDue) {
+      return {
+        hasTarget: true,
+        hedefKm: hedef,
+        sonKm: son,
+        aralikKm: aralik,
+        farkKm,
+        isOverdue,
+        isReached,
+        isDue: true,
+        isWarning: false,
+        ilerleme,
+        durumMetni,
+        rozetMetni,
+        renk: '#DC2626',
+        bg: 'rgba(220, 38, 38, 0.12)',
+        border: 'rgba(220, 38, 38, 0.50)'
+      };
+    }
+
+    if (isWarning) {
+      return {
+        hasTarget: true,
+        hedefKm: hedef,
+        sonKm: son,
+        aralikKm: aralik,
+        farkKm,
+        isOverdue: false,
+        isReached: false,
+        isDue: false,
+        isWarning: true,
+        ilerleme,
+        durumMetni,
+        rozetMetni,
+        renk: '#D97706',
+        bg: 'rgba(217, 119, 6, 0.12)',
+        border: 'rgba(217, 119, 6, 0.42)'
+      };
+    }
+
+    return {
+      hasTarget: true,
+      hedefKm: hedef,
+      sonKm: son,
+      aralikKm: aralik,
+      farkKm,
+      isOverdue: false,
+      isReached: false,
+      isDue: false,
+      isWarning: false,
+      ilerleme,
+      durumMetni,
+      rozetMetni,
+      renk: '#0F766E',
+      bg: 'rgba(15, 118, 110, 0.09)',
+      border: 'rgba(15, 118, 110, 0.25)'
+    };
+  },
+
+  _getOilAnalysis(v, currentKm) {
+    return this._evaluateKmTarget({
+      currentKm,
+      sonKm: v?.yagBakimKm,
+      hedefKm: v?.yagHedefKm,
+      aralikKm: v?.yagBakimAralikKm || 10000
+    });
+  },
+
+  _getSubMaintenanceList(v, currentKm) {
+    const turler = ['Periyodik', 'Lastik', 'Balata', 'Akü'];
+    return turler.map((tur) => {
+      const cfg = (v?.digerBakimlar && v.digerBakimlar[tur]) || {};
+      const sonKm = this._toNum(cfg.sonKm, 0);
+      const aralikKm = this._toNum(cfg.aralikKm, tur === 'Balata' ? 50000 : tur === 'Akü' ? 30000 : 10000);
+      const hedefKm = this._toNum(cfg.hedefKm, 0);
+      const analiz = this._evaluateKmTarget({
+        currentKm,
+        sonKm,
+        hedefKm,
+        aralikKm
+      });
+      return { tur, sonKm, aralikKm, analiz };
+    });
+  },
+
+  /* ── Async Sayfa Sarmalayıcıları ── */
+  async renderAraclar() {
+    const view = document.getElementById('view');
+    if (!view) return;
+    view.innerHTML = this.renderAraclarView();
+    this.bindAraclarEvents();
+  },
+
+  async renderPlanlanan() {
+    const view = document.getElementById('view');
+    if (!view) return;
+    view.innerHTML = this.renderPlanlananView();
+    this.bindPlanlananEvents();
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     1. ARAÇLAR MODÜLÜ
+     ═══════════════════════════════════════════════════════════════ */
+  _aktifAracId: null,
+
+  renderAraclarView() {
+    const list = this._getVehicles();
+
+    if (!list.length) {
+      return `<div class="page-in">
+        <div class="empty-state" style="padding:52px 20px;">
+          <i class="fas fa-car" style="font-size:46px;opacity:.35;color:var(--primary);"></i>
+          <p style="margin-top:14px;font-size:15px;font-weight:700;">Henüz araç eklenmedi</p>
+          <p style="font-size:12px;color:var(--text3);margin-top:4px;">İlk aracını ekleyerek KM, yağ bakımı, evrak ve yakıt analizini başlat.</p>
+          <button type="button" class="btn btn-primary mt-14" onclick="App._addVehicleForm()">
+            <i class="fas fa-plus"></i> Yeni Araç Ekle
+          </button>
+        </div>
+      </div>`;
+    }
+
+    if (!this._aktifAracId || !list.some((v) => v.id === this._aktifAracId)) {
+      this._aktifAracId = list[0].id;
+    }
+    const v = list.find((x) => x.id === this._aktifAracId) || list[0];
+    const currentKm = this._getCurrentKm(v.id);
+
+    const chips = list.map((a) => {
+      const active = a.id === v.id;
+      const ad = `${a.plaka || '—'}${a.marka || a.model ? ' · ' + `${a.marka || ''} ${a.model || ''}`.trim() : ''}`;
+      return `<button type="button"
+        class="chip ${active ? 'active' : ''}"
+        onclick="App.selectVehicle('${this._esc(a.id)}')">
+        <i class="fas fa-car-side" style="margin-right:5px;"></i>${this._esc(ad)}
+      </button>`;
+    }).join('');
+
+    const oil = this._getOilAnalysis(v, currentKm);
+    const subs = this._getSubMaintenanceList(v, currentKm);
+    const kritikSayisi = (oil.isDue ? 1 : 0) + subs.filter((s) => s.analiz.isDue).length;
+
+    return `<div class="page-in" style="display:flex;flex-direction:column;gap:12px;">
+      <div style="padding:10px 13px;border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+        background:${currentKm > 0 ? 'rgba(3,105,161,0.09)' : 'rgba(217,119,6,0.10)'};
+        border:1px solid ${currentKm > 0 ? 'rgba(3,105,161,0.25)' : 'rgba(217,119,6,0.35)'};">
+        <div style="font-size:12px;color:${currentKm > 0 ? '#0369A1' : '#B45309'};display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+          <i class="fas fa-tachometer-alt"></i>
+          ${currentKm > 0
+            ? `Güncel KM (akaryakıt kayıtlarından): <strong>${currentKm.toLocaleString('tr-TR')} km</strong>`
+            : `Akaryakıt kayıtlarında KM bulunamadı — güncel KM yakıt alımlarından okunur.`}
+        </div>
+        ${kritikSayisi > 0 ? `
+          <span style="background:#DC2626;color:#fff;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;">
+            ${kritikSayisi} Hedef Uyarısı
+          </span>
+        ` : `
+          <span style="background:rgba(15,118,110,0.14);color:#0F766E;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;">
+            Hedefler Takipte
+          </span>
+        `}
+      </div>
+
+      <div class="card" style="margin:0;">
+        <div class="section-header">
+          <div class="section-title">🚗 Araçlarım (${list.length})</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="App.openVehicleModal()">
+              <i class="fas fa-sliders"></i> Yönet
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="App._addVehicleForm()">
+              <i class="fas fa-plus"></i> Araç Ekle
+            </button>
+          </div>
+        </div>
+        <div class="chip-container mt-8" style="display:flex;gap:6px;flex-wrap:wrap;">${chips}</div>
+      </div>
+
+      ${this._renderVehicleHero(v, currentKm, oil)}
+      ${this._renderVehicleDetailsAndTargets(v, currentKm, oil, subs)}
+      ${this._renderVehicleReminders(v)}
+      ${this._renderVehicleMaintenanceHistory(v)}
+      <div id="vehicleFuelSlot"></div>
+      <div id="vehicleLpgSlot"></div>
+    </div>`;
+  },
+
+  selectVehicle(id) {
+    this._aktifAracId = id;
+    if (typeof this.loadPage === 'function') {
+      this.loadPage('araclar');
+    } else {
+      this.renderAraclar();
+    }
+  },
+
+  _renderVehicleHero(v, currentKm, oil) {
+    const gecmis = this._getVehicleMaintenanceList(v);
+    const toplamMaliyet = gecmis.reduce((s, r) => s + this._toNum(r.maliyet, 0), 0);
+    const baslik = `${v.marka || ''} ${v.model || ''}`.trim() || 'Araç';
+
+    return `<div class="vehicle-hero" style="margin:0;border-radius:16px;padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+        <div>
+          <div class="vehicle-hero-name" style="font-size:18px;font-weight:800;">${this._esc(baslik)}</div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;">
+            ${v.plaka ? `<span class="vehicle-hero-plate" style="margin:0;">${this._esc(v.plaka)}</span>` : ''}
+            ${v.paket ? `<span style="font-size:11px;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,0.14);font-weight:600;">${this._esc(v.paket)}</span>` : ''}
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="App._editVehicle(${JSON.stringify(v.id)})">
+            <i class="fas fa-pen"></i> Düzenle
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" style="color:#FCA5A5;" onclick="App._deleteVehicle(${JSON.stringify(v.id)})">
+            <i class="fas fa-trash"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="vehicle-hero-stats" style="margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;">
+        <div>
+          <div class="vehicle-hero-stat-label">Güncel KM</div>
+          <div class="vehicle-hero-stat-value">${currentKm > 0 ? currentKm.toLocaleString('tr-TR') + ' km' : '—'}</div>
+        </div>
+        <div>
+          <div class="vehicle-hero-stat-label">Model Yılı</div>
+          <div class="vehicle-hero-stat-value">${this._esc(v.yil || '—')}</div>
+        </div>
+        <div>
+          <div class="vehicle-hero-stat-label">Bakım Kaydı</div>
+          <div class="vehicle-hero-stat-value">${gecmis.length}</div>
+        </div>
+        <div>
+          <div class="vehicle-hero-stat-label">Bakım Harcaması</div>
+          <div class="vehicle-hero-stat-value">${this._fmtTL(toplamMaliyet)}</div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;padding:11px 12px;border-radius:12px;background:${oil.bg};border:1px solid ${oil.border};">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <span style="font-size:12px;font-weight:800;color:${oil.renk};">
+            🛢️ Yağ Bakımı: ${this._esc(oil.durumMetni)}
+          </span>
+          <span style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:${oil.renk};color:#fff;">
+            ${this._esc(oil.rozetMetni)}
+          </span>
+        </div>
+        <div class="progress-track" style="margin:0;height:6px;border-radius:999px;overflow:hidden;">
+          <div class="progress-bar" style="width:${oil.ilerleme}%;background:${oil.renk};transition:width .25s ease;"></div>
+        </div>
+      </div>
+    </div>`;
+  },
+
+  _renderVehicleDetailsAndTargets(v, currentKm, oil, subs) {
+    const sonrakiYagKm = oil.hedefKm > 0 ? `${oil.hedefKm.toLocaleString('tr-TR')} km` : 'Tanımsız';
+    const yakitMotor = [v.yakitTipi || v.yakit, v.motor, v.beygir ? `${v.beygir} HP` : ''].filter(Boolean).join(' · ') || '—';
+    const vitesKasa = [v.vites, v.kasaTipi || v.kasa].filter(Boolean).join(' · ') || '—';
+    const renkPlaka = [v.renk, v.ruhsatSeriNo].filter(Boolean).join(' · ') || '—';
+
+    const evrakSatirlari = [
+      { label: 'Muayene Bitiş', tarih: v.muayeneBitis, not: v.muayeneNot || '' },
+      { label: 'Trafik Sigortası', tarih: v.sigorta, not: v.sigortaFirma || '' },
+      { label: 'Kasko Bitiş', tarih: v.kasko, not: v.kaskoFirma || '' },
+      { label: 'MTV / Vergi Durumu', tarih: v.mtvSonrakiTarih || '', not: v.mtvDurum || 'Takipte' }
+    ];
+
+    const teknikAlanlar = [
+      { label: 'Plaka', val: v.plaka || '—', kritik: false },
+      { label: 'Marka / Model', val: `${v.marka || ''} ${v.model || ''}`.trim() || '—', kritik: false },
+      { label: 'Model Yılı', val: v.yil ? String(v.yil) : '—', kritik: false },
+      { label: 'Yakıt / Motor', val: yakitMotor, kritik: false },
+      { label: 'Vites / Kasa', val: vitesKasa, kritik: false },
+      { label: 'Renk / Seri', val: renkPlaka, kritik: false },
+      { label: 'Şasi No (VIN)', val: v.sasiNo || '—', kritik: false },
+      { label: 'Lastik Ebadı', val: v.lastikEbad || '—', kritik: false },
+      { label: 'Yağ Viskozitesi', val: v.yagTipi || '—', kritik: false },
+      { label: 'Güncel KM (Yakıt)', val: currentKm > 0 ? `${currentKm.toLocaleString('tr-TR')} km` : 'Kayıt yok', kritik: currentKm <= 0 },
+      { label: 'Sonraki Yağ Bakımı', val: sonrakiYagKm, kritik: Boolean(oil.isDue) },
+      { label: 'Genel Not', val: v.teknikNot || '—', kritik: false }
+    ];
+
+    const hedefKartlariHtml = subs.map(({ tur, sonKm, analiz }) => {
+      const kirmizi = Boolean(analiz.isDue);
+      const sari = Boolean(analiz.isWarning);
+      const kartBg = kirmizi
+        ? 'rgba(220, 38, 38, 0.10)'
+        : sari
+          ? 'rgba(217, 119, 6, 0.08)'
+          : 'var(--surface2, rgba(15,23,42,.03))';
+      const kartBorder = kirmizi
+        ? '1px solid rgba(220, 38, 38, 0.55)'
+        : sari
+          ? '1px solid rgba(217, 119, 6, 0.35)'
+          : '1px solid var(--border)';
+      const metinRenk = kirmizi ? '#DC2626' : sari ? '#B45309' : 'var(--text)';
+
+      return `<div style="padding:11px 12px;border-radius:12px;background:${kartBg};border:${kartBorder};">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+          <span style="font-size:12px;font-weight:800;color:${kirmizi ? '#DC2626' : 'var(--text)'};">
+            ${this._esc(tur)}
+          </span>
+          ${kirmizi ? `
+            <span style="font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:#DC2626;color:#fff;">
+              HEDEF GELDİ
+            </span>
+          ` : sari ? `
+            <span style="font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:#D97706;color:#fff;">
+              YAKLAŞTI
+            </span>
+          ` : ''}
+        </div>
+
+        <div style="font-size:11px;color:${kirmizi ? '#DC2626' : 'var(--text2)'};font-weight:${kirmizi ? '700' : '600'};">
+          Son: ${sonKm > 0 ? sonKm.toLocaleString('tr-TR') + ' km' : '—'} · Hedef: ${analiz.hedefKm > 0 ? analiz.hedefKm.toLocaleString('tr-TR') + ' km' : '—'}
+        </div>
+
+        <div style="font-size:11.5px;font-weight:800;color:${kirmizi ? '#DC2626' : metinRenk};margin-top:4px;">
+          ${this._esc(analiz.durumMetni)}
+        </div>
+      </div>`;
+    }).join('');
+
+    return `<div class="card" style="margin:0;border-radius:16px;padding:15px;">
+      <div class="section-header">
+        <div class="section-title"><i class="fas fa-file-shield" style="margin-right:6px;color:var(--primary);"></i>Araç & Evrak Bilgileri</div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="App._editVehicle(${JSON.stringify(v.id)})">
+          <i class="fas fa-pen"></i> Düzenle
+        </button>
+      </div>
+
+      <div class="vehicle-info-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:10px;">
+        ${teknikAlanlar.map((item) => `
+          <div class="vehicle-info-item" style="padding:9px 10px;border-radius:10px;
+            ${item.kritik ? 'background:rgba(220,38,38,.09);border:1px solid rgba(220,38,38,.45);' : ''}">
+            <div class="vehicle-info-label" style="font-size:10.5px;${item.kritik ? 'color:#DC2626;font-weight:800;' : ''}">
+              ${this._esc(item.label)}
+            </div>
+            <div class="vehicle-info-value" style="font-size:12.5px;font-weight:700;margin-top:2px;${item.kritik ? 'color:#DC2626;' : ''}">
+              ${this._esc(item.val)}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <div style="font-size:12px;font-weight:800;color:var(--text);margin-bottom:8px;">
+          <i class="fas fa-clipboard-check" style="margin-right:6px;color:var(--primary);"></i>Muayene, Sigorta & Kasko
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+          ${evrakSatirlari.map((ev) => {
+            const bos = !ev.tarih || String(ev.tarih).trim() === '';
+            const kritik = !bos && this._isEvrakKritik(ev.tarih);
+            const gosterim = bos ? 'Yapılmadı' : this._fmtEvrakTarihi(ev.tarih, 'Yapılmadı');
+            return `<div class="vehicle-info-item" style="padding:9px 10px;border-radius:10px;
+              ${kritik ? 'background:rgba(220,38,38,.09);border:1px solid rgba(220,38,38,.45);' : bos ? 'border-style:dashed;' : ''}">
+              <div class="vehicle-info-label" style="font-size:10.5px;${kritik ? 'color:#DC2626;font-weight:800;' : ''}">
+                ${this._esc(ev.label)}
+              </div>
+              <div class="vehicle-info-value" style="font-size:12px;font-weight:700;margin-top:2px;
+                color:${kritik ? '#DC2626' : bos ? 'var(--text3)' : 'var(--text)'};">
+                ${this._esc(gosterim)}
+              </div>
+              ${ev.not ? `<div style="font-size:10.5px;color:var(--text3);margin-top:2px;">${this._esc(ev.not)}</div>` : ''}
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div style="font-size:12px;font-weight:800;color:var(--text);">
+            <i class="fas fa-gauge-high" style="margin-right:6px;color:var(--primary);"></i>Periyodik & Parça Hedefleri (Güncel: ${currentKm > 0 ? currentKm.toLocaleString('tr-TR') + ' km' : '—'})
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:9px;">
+          ${hedefKartlariHtml}
+        </div>
+      </div>
+    </div>`;
+  },
+
+  _renderVehicleReminders(v) {
+    const all = this._getReminders();
+    const related = all.filter((h) => h.aracId === v.id || h.vehicleId === v.id);
+    if (!related.length) return '';
+
+    return `<div class="card" style="margin:0;border-radius:16px;padding:15px;">
+      <div class="section-header">
+        <div class="section-title"><i class="fas fa-bell" style="margin-right:6px;color:var(--warning);"></i>Araç Hatırlatıcıları (${related.length})</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+        ${related.map((h) => `
+          <div class="bakim-history-card" style="margin:0;border-left-color:var(--warning);border-radius:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div style="font-size:13px;font-weight:700;">${this._esc(h.baslik || h.title || 'Hatırlatıcı')}</div>
+              <div style="font-size:11px;color:var(--text3);">${this._fmtEvrakTarihi(h.tarih || h.dueDate, 'Yapılmadı')}</div>
+            </div>
+          </div>`).join('')}
+      </div>
+    </div>`;
+  },
+
+  _renderVehicleMaintenanceHistory(v) {
+    const gecmis = this._getVehicleMaintenanceList(v);
+    const sonBes = gecmis.slice(0, 5);
+
+    return `<div class="card" style="margin:0;border-radius:16px;padding:15px;">
+      <div class="section-header">
+        <div class="section-title"><i class="fas fa-screwdriver-wrench" style="margin-right:6px;color:var(--accent);"></i>Bakım Geçmişi (${gecmis.length})</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="App.showBakimGecmisi(${JSON.stringify(v.id)})">
+            <i class="fas fa-clock-rotate-left"></i> Tümü
+          </button>
+          <button type="button" class="btn btn-success btn-sm" onclick="App.openBakimYapModal(${JSON.stringify(v.id)})">
+            <i class="fas fa-check"></i> Bakım Yapıldı
+          </button>
+        </div>
+      </div>
+
+      ${sonBes.length ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+        ${sonBes.map((r) => `
+          <div class="bakim-history-card" style="margin:0;border-radius:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div style="font-size:13px;font-weight:700;">${this._esc(r.yer || 'Bakım Kaydı')}</div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:12px;font-weight:800;color:#DC2626;">${this._fmtTL(r.maliyet)}</span>
+                <span style="font-size:11px;color:var(--text3);">${this._fmtEvrakTarihi(r.tarih, 'Yapılmadı')}</span>
+              </div>
+            </div>
+            ${r.km ? `<div style="font-size:11px;color:var(--text3);margin-top:3px;"><i class="fas fa-tachometer-alt"></i> ${this._toNum(r.km, 0).toLocaleString('tr-TR')} km</div>` : ''}
+            ${r.degisiklikler ? `<div style="font-size:12px;color:var(--text2);margin-top:4px;">${this._esc(r.degisiklikler)}</div>` : ''}
+            ${r.notlar ? `<div style="font-size:11px;color:var(--text3);font-style:italic;margin-top:3px;">${this._esc(r.notlar)}</div>` : ''}
+          </div>`).join('')}
+      </div>`
+      : `<div class="empty-state" style="padding:20px;"><i class="fas fa-tools"></i><p>Henüz bakım kaydı bulunmuyor.</p></div>`}
+    </div>`;
+  },
+
+  bindAraclarEvents() {
+    const fuelSlot = document.getElementById('vehicleFuelSlot');
+    if (fuelSlot) {
+      let rendered = false;
+      const candidates = ['renderAkaryakitPanel', 'renderAkaryakitAnalizi', 'renderFuelPanel', 'renderYakitPanel'];
+      for (const fn of candidates) {
+        if (typeof this[fn] === 'function') {
+          try {
+            const html = this[fn](this._aktifAracId);
+            if (typeof html === 'string' && html.trim()) {
+              fuelSlot.innerHTML = html;
+              rendered = true;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+      if (!rendered) fuelSlot.innerHTML = '';
+
+      ['initFuelCharts', 'initAkaryakitCharts'].forEach((fn) => {
+        if (typeof this[fn] === 'function') {
+          try { this[fn](this._aktifAracId); } catch (_) {}
+        }
+      });
+    }
+
+    const lpgSlot = document.getElementById('vehicleLpgSlot');
+    if (lpgSlot) {
+      let rendered = false;
+      const candidates = ['renderLpgPanel', 'renderLPGPanel', 'renderLpgAnalizi'];
+      for (const fn of candidates) {
+        if (typeof this[fn] === 'function') {
+          try {
+            const html = this[fn](this._aktifAracId);
+            if (typeof html === 'string' && html.trim()) {
+              lpgSlot.innerHTML = html;
+              rendered = true;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+      if (!rendered) lpgSlot.innerHTML = '';
+
+      ['initLpgCharts', 'initLPGCharts'].forEach((fn) => {
+        if (typeof this[fn] === 'function') {
+          try { this[fn](this._aktifAracId); } catch (_) {}
+        }
+      });
+    }
+  },
+
+  async openVehicleModal() {
+    if (typeof Swal === 'undefined') return;
+    const vehicles = this._getVehicles();
+    const kmAktif = (typeof Vehicle !== 'undefined' && typeof Vehicle.getKmAktif === 'function') ? Vehicle.getKmAktif() : [];
+
+    await Swal.fire({
+      title: '🚗 Araçlar & Hatırlatıcılar',
+      html: `<div style="text-align:left;max-height:70vh;overflow-y:auto;padding-right:4px;">
+        ${vehicles.length === 0
+          ? `<div class="empty-state" style="padding:20px;"><i class="fas fa-car"></i><p>Henüz araç eklenmemiş</p></div>`
+          : vehicles.map((v) => {
+            const cKm = this._getCurrentKm(v.id);
+            const km = kmAktif.find((k) => k.vid === v.id);
+            const oil = this._getOilAnalysis(v, cKm);
+            return `
+              <div class="card-sm" style="margin-bottom:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <strong style="font-size:14px;">${this._esc(v.plaka || '—')}</strong>
+                  <div style="display:flex;gap:4px;">
+                    <button type="button" onclick="App._editVehicle(${JSON.stringify(v.id)})" style="background:var(--primary-light);color:var(--primary);border:1px solid var(--primary);width:26px;height:26px;border-radius:6px;cursor:pointer;padding:0;">
+                      <i class="fas fa-pen" style="font-size:10px;"></i>
+                    </button>
+                    <button type="button" onclick="App._deleteVehicle(${JSON.stringify(v.id)})" style="background:var(--danger-light);color:var(--danger);border:1px solid var(--danger);width:26px;height:26px;border-radius:6px;cursor:pointer;padding:0;">
+                      <i class="fas fa-trash" style="font-size:10px;"></i>
+                    </button>
+                  </div>
+                </div>
+                <div style="font-size:11px;color:var(--text3);margin-bottom:8px;">
+                  ${this._esc(v.marka || '')} ${this._esc(v.model || '')} ${v.yil ? '· ' + this._esc(v.yil) : ''}
+                </div>
+                <div style="padding:8px;background:${oil.bg};border:1px solid ${oil.border};border-radius:6px;margin-bottom:8px;">
+                  <div style="font-size:10.5px;font-weight:800;color:${oil.renk};margin-bottom:4px;">
+                    🛢️ Yağ Bakımı: ${this._esc(oil.durumMetni)}
+                  </div>
+                  <div class="progress-track" style="margin:0;">
+                    <div class="progress-bar" style="width:${km?.ilerleme ?? oil.ilerleme}%;background:${oil.renk};"></div>
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:10.5px;">
+                  <div>Muayene: <strong>${this._esc(this._fmtEvrakTarihi(v.muayeneBitis, 'Yapılmadı'))}</strong></div>
+                  <div>Sigorta: <strong>${this._esc(this._fmtEvrakTarihi(v.sigorta, 'Yapılmadı'))}</strong></div>
+                  <div>Kasko: <strong>${this._esc(this._fmtEvrakTarihi(v.kasko, 'Yapılmadı'))}</strong></div>
+                  <div>Yıl: <strong>${this._esc(v.yil || '—')}</strong></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        <button type="button" onclick="App._addVehicleForm()" class="btn btn-primary btn-full" style="margin-top:10px;">
+          <i class="fas fa-plus"></i> Yeni Araç Ekle
+        </button>
+      </div>`,
+      width: Math.min(500, window.innerWidth - 24),
+      showConfirmButton: false,
+      showCloseButton: true
+    });
+  },
+
+  async _addVehicleForm() {
+    return this._vehicleForm(null);
+  },
+
+  async _editVehicle(id) {
+    const v = this._getVehicles().find((a) => a.id === id);
+    if (v) return this._vehicleForm(v);
+  },
+
+  async _vehicleForm(existing) {
+    if (typeof Swal === 'undefined') return;
+    const v = existing || {};
+    const currentKm = this._getCurrentKm(v.id);
+
+    const swalResult = await Swal.fire({
+      title: existing ? '✏️ Aracı Düzenle' : '🚗 Yeni Araç Ekle',
+      html: `<div class="vform" style="text-align:left;max-height:72vh;overflow-y:auto;padding-right:4px;">
+        <div class="vform-section">
+          <div class="vform-section-title"><i class="fas fa-car"></i> Araç & Teknik Bilgiler</div>
+          <div class="vform-field">
+            <label class="vform-label">Plaka</label>
+            <input id="vPlaka" class="vform-input" type="text" value="${this._esc(v.plaka || '')}" placeholder="01 BAV 268" style="text-transform:uppercase;letter-spacing:1px;font-weight:700;">
+          </div>
+          <div class="vform-row">
+            <div class="vform-field">
+              <label class="vform-label">Marka</label>
+              <input id="vMarka" class="vform-input" type="text" value="${this._esc(v.marka || '')}" placeholder="Volkswagen">
+            </div>
+            <div class="vform-field">
+              <label class="vform-label">Model</label>
+              <input id="vModel" class="vform-input" type="text" value="${this._esc(v.model || '')}" placeholder="Bora 1.6">
+            </div>
+          </div>
+          <div class="vform-row" style="margin-top:8px;">
+            <div class="vform-field">
+              <label class="vform-label">Yıl</label>
+              <input id="vYil" class="vform-input" type="number" value="${this._esc(v.yil || '')}" placeholder="2000" min="1970" max="2100">
+            </div>
+            <div class="vform-field">
+              <label class="vform-label">Yakıt Tipi</label>
+              <input id="vYakit" class="vform-input" type="text" value="${this._esc(v.yakitTipi || v.yakit || '')}" placeholder="Benzin / LPG">
+            </div>
+          </div>
+          <div class="vform-row" style="margin-top:8px;">
+            <div class="vform-field">
+              <label class="vform-label">Motor / Vites</label>
+              <input id="vMotor" class="vform-input" type="text" value="${this._esc(v.motor || '')}" placeholder="1.6 8V · Manuel">
+            </div>
+            <div class="vform-field">
+              <label class="vform-label">Renk / Şasi</label>
+              <input id="vRenk" class="vform-input" type="text" value="${this._esc(v.renk || '')}" placeholder="Beyaz">
+            </div>
+          </div>
+        </div>
+
+        <div class="vform-section vform-section-warning">
+          <div class="vform-section-title"><i class="fas fa-oil-can"></i> Yağ Bakım Takibi (KM)</div>
+          <div class="vform-row">
+            <div class="vform-field">
+              <label class="vform-label">Son Bakım KM</label>
+              <input id="vYagBakimKm" class="vform-input" type="number" value="${this._esc(v.yagBakimKm || '')}" placeholder="264000" min="0" step="1" inputmode="numeric">
+            </div>
+            <div class="vform-field">
+              <label class="vform-label">Hedef KM (Opsiyonel)</label>
+              <input id="vYagHedefKm" class="vform-input" type="number" value="${this._esc(v.yagHedefKm || '')}" placeholder="Otomatik: Son + Aralık" min="0" step="1" inputmode="numeric">
+            </div>
+          </div>
+          <div class="vform-field" style="margin-top:8px;">
+            <label class="vform-label">Aralık (km)</label>
+            <input id="vYagBakimAralikKm" class="vform-input" type="number" value="${this._esc(v.yagBakimAralikKm || 10000)}" placeholder="10000" min="1000" step="1000" inputmode="numeric">
+          </div>
+        </div>
+
+        <div class="vform-section">
+          <div class="vform-section-title"><i class="fas fa-tools"></i> Periyodik & Parça Hedefleri</div>
+          ${['Periyodik', 'Lastik', 'Balata', 'Akü'].map((t) => `
+            <div class="vform-row" style="margin-bottom:6px;">
+              <div class="vform-field">
+                <label class="vform-label">${t} · Son KM</label>
+                <input id="vBakim${t}Km" class="vform-input" type="number" value="${this._esc(v.digerBakimlar?.[t]?.sonKm || '')}" placeholder="0" min="0" step="1" inputmode="numeric">
+              </div>
+              <div class="vform-field">
+                <label class="vform-label">${t} · Hedef KM</label>
+                <input id="vBakim${t}Hedef" class="vform-input" type="number" value="${this._esc(v.digerBakimlar?.[t]?.hedefKm || '')}" placeholder="Boşsa Son + Aralık" min="0" step="1" inputmode="numeric">
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="vform-section vform-section-info">
+          <div class="vform-section-title"><i class="fas fa-shield-alt"></i> Muayene, Sigorta & Kasko</div>
+          <div class="vform-field">
+            <label class="vform-label">Muayene Bitiş</label>
+            <input id="vMuayene" class="vform-input" type="date" value="${this._esc(v.muayeneBitis || '')}">
+          </div>
+          <div class="vform-field" style="margin-top:8px;">
+            <label class="vform-label">Trafik Sigortası Bitiş</label>
+            <input id="vSigorta" class="vform-input" type="date" value="${this._esc(v.sigorta || '')}">
+          </div>
+          <div class="vform-field" style="margin-top:8px;">
+            <label class="vform-label">Kasko Bitiş (Boşsa "Yapılmadı" yazar)</label>
+            <input id="vKasko" class="vform-input" type="date" value="${this._esc(v.kasko || '')}">
+          </div>
+        </div>
+      </div>`,
+      showDenyButton: existing && this._getVehicleMaintenanceList(existing).length > 0,
+      denyButtonText: `📜 Bakım Geçmişi (${this._getVehicleMaintenanceList(existing).length})`,
+      denyButtonColor: '#0369A1',
+      showCancelButton: true,
+      confirmButtonText: existing ? '💾 Güncelle' : '✅ Kaydet',
+      cancelButtonText: 'İptal',
+      width: Math.min(560, window.innerWidth - 20),
+      customClass: { popup: 'vehicle-form-popup' },
+      focusConfirm: false,
+      preConfirm: () => {
+        const plaka = (document.getElementById('vPlaka')?.value || '').trim().toUpperCase();
+        if (!plaka) {
+          Swal.showValidationMessage('⚠️ Plaka zorunlu');
+          return false;
+        }
+        const digerBakimlar = { ...(v.digerBakimlar || {}) };
+        ['Periyodik', 'Lastik', 'Balata', 'Akü'].forEach((t) => {
+          const kmVal = this._toNum(document.getElementById('vBakim' + t + 'Km')?.value, 0);
+          const hedefVal = this._toNum(document.getElementById('vBakim' + t + 'Hedef')?.value, 0);
+          const aralikVal = this._toNum(digerBakimlar[t]?.aralikKm, t === 'Balata' ? 50000 : t === 'Akü' ? 30000 : 10000);
+          if (kmVal > 0 || hedefVal > 0) {
+            digerBakimlar[t] = {
+              sonKm: kmVal > 0 ? kmVal : null,
+              hedefKm: hedefVal > 0 ? hedefVal : null,
+              aralikKm: aralikVal
+            };
+          }
+        });
+
+        const yagBakimKm = this._toNum(document.getElementById('vYagBakimKm')?.value, 0) || null;
+        const yagHedefKm = this._toNum(document.getElementById('vYagHedefKm')?.value, 0) || null;
+        const yagBakimAralikKm = this._toNum(document.getElementById('vYagBakimAralikKm')?.value, 10000) || 10000;
+
+        return {
+          plaka,
+          marka: (document.getElementById('vMarka')?.value || '').trim(),
+          model: (document.getElementById('vModel')?.value || '').trim(),
+          yil: parseInt(document.getElementById('vYil')?.value, 10) || null,
+          yakitTipi: (document.getElementById('vYakit')?.value || '').trim(),
+          motor: (document.getElementById('vMotor')?.value || '').trim(),
+          renk: (document.getElementById('vRenk')?.value || '').trim(),
+          yagBakimKm,
+          yagHedefKm,
+          yagBakimAralikKm,
+          digerBakimlar,
+          muayeneBitis: document.getElementById('vMuayene')?.value || null,
+          sigorta: document.getElementById('vSigorta')?.value || null,
+          kasko: document.getElementById('vKasko')?.value || null
+        };
+      }
+    });
+
+    if (swalResult?.isDenied) {
+      await this.showBakimGecmisi(existing.id);
+      return;
+    }
+    if (!swalResult?.value) {
+      await this.openVehicleModal();
+      return;
+    }
+
+    const value = swalResult.value;
+    if (existing) {
+      const idx = state.araclar.findIndex((a) => a.id === existing.id);
+      if (idx >= 0) state.araclar[idx] = { ...state.araclar[idx], ...value };
+      this._aktifAracId = existing.id;
+      await this._log('arac_ekle', `${value.plaka} güncellendi`);
+    } else {
+      const yeni = { id: Date.now() + Math.random(), ...value, createdAt: new Date().toISOString() };
+      state.araclar.push(yeni);
+      this._aktifAracId = yeni.id;
+      await this._log('arac_ekle', `${value.plaka} - ${value.marka} ${value.model}`);
+    }
+
+    await this._persistKeys(['araclar']);
+    this._toast(existing ? '✅ Araç güncellendi' : '✅ Araç eklendi');
+    if (this.currentPage === 'araclar') await this.renderAraclar();
+    else if (this.currentPage === 'dashboard' && typeof this.renderDashboard === 'function') await this.renderDashboard();
+  },
+
+  async openBakimYapModal(vehicleId) {
+    if (typeof Swal === 'undefined') return;
+    const v = this._getVehicles().find((a) => a.id === vehicleId);
+    if (!v) return;
+    const currentKm = this._getCurrentKm(v.id);
+    if (currentKm === 0) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'KM Bilgisi Yok',
+        text: 'Önce bir akaryakıt kaydı ekleyin — güncel KM oradan alınır.',
+        confirmButtonText: 'Tamam'
+      });
+      return;
+    }
+    const aralik = this._toNum(v.yagBakimAralikKm, 10000);
+
+    const { value } = await Swal.fire({
+      title: '🛠️ Bakım Yapıldı',
+      html: `<div style="text-align:left;">
+        <div style="padding:12px;background:var(--accent-light);border-radius:10px;margin-bottom:12px;border:1px solid var(--accent);">
+          <div style="font-size:13px;font-weight:800;color:var(--accent);margin-bottom:6px;">
+            <i class="fas fa-car"></i> ${this._esc(v.plaka)}
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;">
+            <span>Mevcut KM:</span>
+            <strong>${currentKm.toLocaleString('tr-TR')} km</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;">
+            <span>Yeni hedef:</span>
+            <strong>${(currentKm + aralik).toLocaleString('tr-TR')} km</strong>
+          </div>
+        </div>
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Bakım Tarihi</label>
+        <input id="bkTarih" type="date" class="swal2-input" value="${this._safeDateStr()}" style="margin:0 0 10px 0;width:100%;">
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Yapılan Yer / Servis</label>
+        <input id="bkYer" type="text" class="swal2-input" placeholder="örn. Yetkili Servis" style="margin:0 0 10px 0;width:100%;">
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Değiştirilen Parçalar</label>
+        <textarea id="bkDegisiklikler" class="swal2-textarea" style="height:60px;margin-bottom:10px;width:100%;" placeholder="Motor yağı, filtreler..."></textarea>
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Maliyet (TL)</label>
+        <input id="bkMaliyet" type="number" step="0.01" min="0" class="swal2-input" placeholder="0,00" style="margin:0 0 10px 0;width:100%;">
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:5px;">Notlar (opsiyonel)</label>
+        <textarea id="bkNotlar" class="swal2-textarea" style="height:50px;width:100%;" placeholder="Kısa not..."></textarea>
+      </div>`,
+      showCancelButton: true,
+      confirmButtonText: '✅ Kaydet ve Sıfırla',
+      cancelButtonText: 'İptal',
+      width: Math.min(500, window.innerWidth - 24),
+      preConfirm: () => ({
+        tarih: document.getElementById('bkTarih')?.value,
+        yer: (document.getElementById('bkYer')?.value || '').trim(),
+        degisiklikler: (document.getElementById('bkDegisiklikler')?.value || '').trim(),
+        maliyet: document.getElementById('bkMaliyet')?.value,
+        notlar: (document.getElementById('bkNotlar')?.value || '').trim()
+      })
+    });
+
+    if (value && typeof Vehicle !== 'undefined' && typeof Vehicle.bakimYap === 'function') {
+      await Vehicle.bakimYap(vehicleId, value);
+      await this._persistKeys(['araclar']);
+      this._toast('✅ Bakım kaydedildi, sayaç sıfırlandı!');
+      if (this.currentPage === 'araclar') await this.renderAraclar();
+      else if (this.currentPage === 'dashboard' && typeof this.renderDashboard === 'function') await this.renderDashboard();
+    }
+  },
+
+  _bakimPage: 1,
+  _bakimPageSize: 5,
+
+  async showBakimGecmisi(vehicleId) {
+    if (typeof Swal === 'undefined') return;
+    const v = this._getVehicles().find((a) => a.id === vehicleId);
+    if (!v) return;
+    const gecmis = this._getVehicleMaintenanceList(v);
+    this._bakimPage = 1;
+
+    const toplamMaliyet = gecmis.reduce((s, r) => s + this._toNum(r.maliyet, 0), 0);
+    const ortalamaMaliyet = gecmis.length > 0 ? toplamMaliyet / gecmis.length : 0;
+    const totalPages = Math.max(1, Math.ceil(gecmis.length / this._bakimPageSize));
+
+    const renderHTML = () => {
+      const start = (this._bakimPage - 1) * this._bakimPageSize;
+      const pageData = gecmis.slice(start, start + this._bakimPageSize);
+      const cardsHTML = pageData.length === 0
+        ? '<div class="empty-state" style="padding:30px;"><i class="fas fa-clipboard-list"></i><p>Henüz bakım kaydı yok</p></div>'
+        : pageData.map((r, idx) => `
+            <div class="bakim-history-card" style="position:relative;padding-left:36px;">
+              <div style="position:absolute;left:10px;top:12px;width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;">
+                ${gecmis.length - start - idx}
+              </div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                <strong style="font-size:13px;color:var(--text);">${this._esc(this._fmtEvrakTarihi(r.tarih, 'Yapılmadı'))}</strong>
+                <span style="font-size:12px;color:#DC2626;font-weight:800;">${this._fmtTL(r.maliyet)}</span>
+              </div>
+              <div style="font-size:11px;color:var(--text3);margin-bottom:6px;display:flex;gap:10px;flex-wrap:wrap;">
+                <span><i class="fas fa-tachometer-alt"></i> ${this._toNum(r.km, 0).toLocaleString('tr-TR')} km</span>
+                ${r.yer ? `<span><i class="fas fa-map-marker-alt"></i> ${this._esc(r.yer)}</span>` : ''}
+              </div>
+              ${r.degisiklikler ? `<div style="padding:6px 8px;background:var(--surface);border-radius:6px;font-size:11px;margin-bottom:4px;"><strong>Değişen:</strong> ${this._esc(r.degisiklikler)}</div>` : ''}
+              ${r.notlar ? `<div style="font-size:10.5px;color:var(--text3);font-style:italic;margin-top:4px;">📝 ${this._esc(r.notlar)}</div>` : ''}
+            </div>
+          `).join('');
+
+      const pagesHTML = totalPages > 1 ? `
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+          <button type="button" ${this._bakimPage === 1 ? 'disabled' : ''} onclick="App._bakimPagePrev();" style="width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);cursor:pointer;"><i class="fas fa-chevron-left"></i></button>
+          <span style="font-size:11px;font-weight:700;color:var(--text3);">${this._bakimPage} / ${totalPages}</span>
+          <button type="button" ${this._bakimPage === totalPages ? 'disabled' : ''} onclick="App._bakimPageNext();" style="width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);cursor:pointer;"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      ` : '';
+
+      return `<div style="text-align:left;max-height:70vh;overflow-y:auto;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+          <div class="archive-stat-card" style="text-align:center;">
+            <div class="archive-stat-label">Toplam Kayıt</div>
+            <div class="archive-stat-value blue" style="font-size:18px;">${gecmis.length}</div>
+          </div>
+          <div class="archive-stat-card" style="text-align:center;">
+            <div class="archive-stat-label">Toplam Maliyet</div>
+            <div class="archive-stat-value red" style="font-size:15px;">${this._fmtTL(toplamMaliyet)}</div>
+          </div>
+          <div class="archive-stat-card" style="text-align:center;">
+            <div class="archive-stat-label">Ort. Maliyet</div>
+            <div class="archive-stat-value amber" style="font-size:13px;">${this._fmtTL(ortalamaMaliyet)}</div>
+          </div>
+          <div class="archive-stat-card" style="text-align:center;">
+            <div class="archive-stat-label">Güncel KM</div>
+            <div class="archive-stat-value cyan" style="font-size:13px;">${this._getCurrentKm(v.id).toLocaleString('tr-TR')} km</div>
+          </div>
+        </div>
+        ${cardsHTML}
+        ${pagesHTML}
+      </div>`;
+    };
+
+    this._bakimRender = () => {
+      const el = document.getElementById('bakimHistoryBody');
+      if (el) el.innerHTML = renderHTML();
+    };
+    this._bakimPagePrev = () => {
+      if (this._bakimPage > 1) { this._bakimPage--; this._bakimRender(); }
+    };
+    this._bakimPageNext = () => {
+      if (this._bakimPage < totalPages) { this._bakimPage++; this._bakimRender(); }
+    };
+
+    await Swal.fire({
+      title: `📜 ${this._esc(v.plaka)} — Bakım Geçmişi`,
+      html: `<div id="bakimHistoryBody">${renderHTML()}</div>`,
+      confirmButtonText: 'Kapat',
+      width: Math.min(540, window.innerWidth - 20),
+      customClass: { popup: 'vehicle-form-popup' }
+    });
+  },
+
+  async _deleteVehicle(id) {
+    if (typeof Swal === 'undefined') return;
+    const v = this._getVehicles().find((a) => a.id === id);
+    if (!v) return;
+
+    const r = await Swal.fire({
+      icon: 'warning',
+      title: 'Aracı Sil',
+      html: `<p><strong>${this._esc(v.plaka || '—')}</strong> aracı kalıcı olarak silinecek.</p>`,
+      showCancelButton: true,
+      confirmButtonText: 'Evet, Sil',
+      confirmButtonColor: '#DC2626',
+      cancelButtonText: 'İptal',
+      width: Math.min(420, window.innerWidth - 24)
+    });
+
+    if (!r.isConfirmed) return;
+    state.araclar = this._getVehicles().filter((a) => a.id !== id);
+    if (this._aktifAracId === id) this._aktifAracId = state.araclar[0]?.id || null;
+    await this._persistKeys(['araclar']);
+    await this._log('arac_sil', v.plaka || '—');
+    this._toast('🗑️ Araç silindi');
+    if (this.currentPage === 'araclar') await this.renderAraclar();
+    else if (this.currentPage === 'dashboard' && typeof this.renderDashboard === 'function') await this.renderDashboard();
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     2. PLANLANAN GİDERLER (ARŞİVLE & TAMAMLANAN BÖLÜMÜ)
+     ═══════════════════════════════════════════════════════════════ */
   _planKey: 'planlananGiderler',
   _planFiltreDurum: 'aktif', // aktif | tamamlanan | hepsi
   _planFiltreKategori: 'Tümü',
@@ -7856,51 +9039,552 @@ const App = {
     try { localStorage.setItem(this._planKey, JSON.stringify(list)); } catch (_) {}
   },
 
+  _planFiltrelenmis(list) {
+    const q = (this._planArama || '').trim().toLowerCase();
+    const kat = this._planFiltreKategori || 'Tümü';
+    const durum = this._planFiltreDurum || 'aktif';
+
+    let out = list.filter((p) => {
+      const isDoneOrArchived = Boolean(p.tamamlandi || p.arsivlendi);
+      if (durum === 'aktif' && isDoneOrArchived) return false;
+      if (durum === 'tamamlanan' && !isDoneOrArchived) return false;
+      if (kat !== 'Tümü' && (p.kategori || 'Diğer') !== kat) return false;
+      if (q) {
+        const hay = `${p.baslik || ''} ${p.kategori || ''} ${p.not || ''} ${p.tarih || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const sirala = this._planSirala || 'tarih-asc';
+    out = [...out].sort((a, b) => {
+      const tA = this._toNum(a.tutar, 0);
+      const tB = this._toNum(b.tutar, 0);
+      if (sirala === 'tutar-desc') return tB - tA;
+      if (sirala === 'tutar-asc')  return tA - tB;
+      if (sirala === 'tarih-desc') return String(b.tarih || '').localeCompare(String(a.tarih || ''));
+      return String(a.tarih || '').localeCompare(String(b.tarih || ''));
+    });
+
+    return out;
+  },
+
+  renderPlanlananView() {
+    const list = this._planYukle();
+    const filtered = this._planFiltrelenmis(list);
+
+    const buAyKey = (typeof dayjs === 'function')
+      ? dayjs().format('YYYY-MM')
+      : new Date().toISOString().slice(0, 7);
+    const bugunStr = this._safeDateStr();
+
+    const aktifListe = list.filter((p) => !(p.tamamlandi || p.arsivlendi));
+    const arsivListe = list.filter((p) => Boolean(p.tamamlandi || p.arsivlendi));
+
+    const toplam = list.reduce((s, p) => s + this._toNum(p.tutar, 0), 0);
+    const kalan  = aktifListe.reduce((s, p) => s + this._toNum(p.tutar, 0), 0);
+    const buAy   = aktifListe.filter((p) => String(p.tarih || '').startsWith(buAyKey)).reduce((s, p) => s + this._toNum(p.tutar, 0), 0);
+    const arsivToplam = arsivListe.reduce((s, p) => s + this._toNum(p.tutar, 0), 0);
+
+    const kategoriler = ['Tümü', ...Array.from(new Set(list.map((p) => p.kategori || 'Diğer')))];
+    const isArsivGorunumu = this._planFiltreDurum === 'tamamlanan';
+
+    const listeHtml = !filtered.length
+      ? `<div class="empty-state" style="padding:26px 14px;">
+           <i class="fas ${isArsivGorunumu ? 'fa-box-archive' : 'fa-calendar'}" style="font-size:38px;opacity:.35;color:var(--primary);"></i>
+           <p style="margin-top:10px;font-size:13px;">${isArsivGorunumu ? 'Tamamlanan (arşiv) kaydı yok.' : 'Aktif planlanan gider yok.'}</p>
+         </div>`
+      : filtered.map((p) => {
+          const done = Boolean(p.tamamlandi || p.arsivlendi);
+          const gecikmis = !done && p.tarih && p.tarih < bugunStr;
+          return `<div class="task-card-compact ${done ? 'done' : ''}" onclick="App.planDetay('${this._esc(p.id)}')">
+            <div class="tc-check" onclick="event.stopPropagation(); App.planToggle('${this._esc(p.id)}')">
+              ${done ? '<i class="fas fa-check"></i>' : ''}
+            </div>
+            <div style="flex:1;min-width:0;">
+              <div class="tc-title">${this._esc(p.baslik)}</div>
+              <div style="font-size:11px;color:${gecikmis ? '#DC2626' : 'var(--text3)'};margin-top:2px;">
+                ${this._esc(p.kategori || 'Diğer')} · ${this._fmtEvrakTarihi(p.tarih, 'Tarihsiz')}${gecikmis ? ' · Gecikmiş' : done ? ' · Tamamlandı (Arşiv)' : ''}
+              </div>
+            </div>
+            <div class="tc-meta" style="color:var(--primary);font-weight:800;">${this._fmtTL(p.tutar)}</div>
+          </div>`;
+        }).join('');
+
+    const katMap = {};
+    list.forEach((p) => {
+      const k = p.kategori || 'Diğer';
+      katMap[k] = (katMap[k] || 0) + this._toNum(p.tutar, 0);
+    });
+    const katEntries = Object.entries(katMap).sort((a, b) => b[1] - a[1]);
+
+    const kategoriHtml = katEntries.length
+      ? katEntries.map(([k, v]) => {
+          const pct = toplam ? Math.round((v / toplam) * 100) : 0;
+          return `<div style="margin-bottom:10px;">
+            <div class="plan-kategori-bar"><span>${this._esc(k)}</span><span>${this._fmtTL(v)} · %${pct}</span></div>
+            <div class="progress-track"><div class="progress-bar" style="width:${pct}%"></div></div>
+          </div>`;
+        }).join('')
+      : `<div class="empty-state" style="padding:16px;"><p>Kategori verisi yok.</p></div>`;
+
+    return `<div class="page-in">
+      <div class="stat-grid">
+        <div class="stat-card"><div class="card-label">Toplam Planlanan</div><div class="stat-amount blue">${this._fmtTL(toplam)}</div></div>
+        <div class="stat-card"><div class="card-label">Bu Ay (Aktif)</div><div class="stat-amount amber">${this._fmtTL(buAy)}</div></div>
+        <div class="stat-card full"><div class="card-label">Kalan Aktif Gider</div><div class="stat-amount red">${this._fmtTL(kalan)}</div></div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <div class="section-title"><i class="fas fa-calendar-plus" style="margin-right:6px;color:var(--primary);"></i>Planlanan Giderler (${filtered.length}/${list.length})</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${list.some((x) => x.tamamlandi && !x.arsivlendi) ? `
+              <button type="button" class="btn btn-ghost btn-sm" onclick="App.planArsivleBitenleri()">
+                <i class="fas fa-box-archive"></i> Arşivle
+              </button>` : ''}
+            <button type="button" class="btn btn-primary btn-sm" onclick="App.openPlanEkle()">
+              <i class="fas fa-plus"></i> Ekle
+            </button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px;">
+          <input id="planAramaInput" type="search" class="form-control"
+            placeholder="Başlık, kategori veya not ara..."
+            value="${this._esc(this._planArama)}">
+          <select id="planSiralaSelect" class="form-control" style="min-width:130px;">
+            <option value="tarih-asc" ${this._planSirala === 'tarih-asc' ? 'selected' : ''}>Tarih (Yakın)</option>
+            <option value="tarih-desc" ${this._planSirala === 'tarih-desc' ? 'selected' : ''}>Tarih (Uzak)</option>
+            <option value="tutar-desc" ${this._planSirala === 'tutar-desc' ? 'selected' : ''}>Tutar (Yüksek)</option>
+            <option value="tutar-asc" ${this._planSirala === 'tutar-asc' ? 'selected' : ''}>Tutar (Düşük)</option>
+          </select>
+        </div>
+
+        <div class="chip-container mt-8" style="gap:6px;flex-wrap:wrap;">
+          ${[
+            ['aktif', `Aktif (${aktifListe.length})`],
+            ['tamamlanan', `Tamamlanan / Arşiv (${arsivListe.length})`],
+            ['hepsi', `Tümü (${list.length})`]
+          ].map(([key, label]) => `
+            <button type="button" class="chip ${this._planFiltreDurum === key ? 'active' : ''}"
+              onclick="App.setPlanDurum('${key}')">${label}</button>
+          `).join('')}
+        </div>
+
+        ${kategoriler.length > 1 ? `
+          <div class="chip-container mt-6" style="gap:6px;flex-wrap:wrap;">
+            ${kategoriler.map((kat) => `
+              <button type="button" class="chip ${this._planFiltreKategori === kat ? 'active' : ''}"
+                onclick="App.setPlanKategori('${this._esc(kat)}')">${this._esc(kat)}</button>
+            `).join('')}
+          </div>` : ''}
+
+        <div class="mt-10">${listeHtml}</div>
+
+        ${arsivListe.length > 0 && !isArsivGorunumu ? `
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:11.5px;color:var(--text3);">
+              <i class="fas fa-box-archive"></i> Tamamlanan (Arşiv): <strong>${arsivListe.length} kayıt</strong> (${this._fmtTL(arsivToplam)})
+            </span>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="App.setPlanDurum('tamamlanan')">
+              Tamamlananları Aç
+            </button>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="card">
+        <div class="section-header"><div class="section-title">Kategori Dağılımı</div></div>
+        ${kategoriHtml}
+      </div>
+    </div>`;
+  },
+
+  bindPlanlananEvents() {
+    const aramaEl = document.getElementById('planAramaInput');
+    if (aramaEl) {
+      aramaEl.addEventListener('input', (e) => {
+        this._planArama = e.target.value || '';
+        this.renderPlanlanan();
+        const nextInput = document.getElementById('planAramaInput');
+        if (nextInput) {
+          nextInput.focus();
+          const len = nextInput.value.length;
+          nextInput.setSelectionRange(len, len);
+        }
+      });
+    }
+
+    const siralaEl = document.getElementById('planSiralaSelect');
+    if (siralaEl) {
+      siralaEl.addEventListener('change', (e) => {
+        this._planSirala = e.target.value || 'tarih-asc';
+        this.renderPlanlanan();
+      });
+    }
+  },
+
+  setPlanDurum(durum) {
+    this._planFiltreDurum = durum || 'aktif';
+    this.renderPlanlanan();
+  },
+
+  setPlanKategori(kat) {
+    this._planFiltreKategori = kat || 'Tümü';
+    this.renderPlanlanan();
+  },
+
   async planArsivleBitenleri() {
     const cur = [...this._planYukle()];
-    let arsivlenenAdet = 0;
-    const guncel = cur.map((p) => {
+    let count = 0;
+    const next = cur.map((p) => {
       if (p.tamamlandi && !p.arsivlendi) {
-        arsivlenenAdet++;
+        count++;
         return { ...p, arsivlendi: true, arsivTarihi: this._safeDateStr() };
       }
       return p;
     });
-
-    if (!arsivlenenAdet) {
+    if (!count) {
       this._toast('Arşivlenecek yeni tamamlanmış kayıt yok', 'info');
       return;
     }
-
-    this._planKaydet(guncel);
+    this._planKaydet(next);
     this._planFiltreDurum = 'tamamlanan';
-    if (typeof addLog === 'function') {
-      await addLog('plan_arsiv', `${arsivlenenAdet} tamamlanan gider arşive taşındı`);
-    }
-    this._toast(`📦 ${arsivlenenAdet} kayıt Tamamlanan (Arşiv) bölümüne taşındı`);
+    await this._log('plan_arsiv', `${count} tamamlanan gider arşive alındı`);
+    this._toast(`📦 ${count} kayıt Tamamlanan (Arşiv) bölümüne alındı`);
     this.renderPlanlanan();
+  },
+
+  openPlanEkle(id = null) {
+    if (typeof Swal === 'undefined') return;
+    const list = this._planYukle();
+    const p = id ? list.find((x) => String(x.id) === String(id)) : null;
+
+    Swal.fire({
+      title: p ? 'Planı Düzenle' : 'Yeni Planlanan Gider',
+      html: `
+        <input id="pBaslik" class="swal2-input" placeholder="Başlık (ör. Araç sigortası)" value="${this._esc(p?.baslik || '')}">
+        <input id="pTutar" type="number" inputmode="decimal" step="0.01" class="swal2-input" placeholder="Tahmini tutar ₺" value="${this._esc(p?.tutar || '')}">
+        <input id="pTarih" type="date" class="swal2-input" value="${this._esc(p?.tarih || this._safeDateStr())}">
+        <select id="pKategori" class="swal2-select">
+          ${['Fatura', 'Kredi', 'Araç', 'Kira', 'Market', 'Sağlık', 'Eğitim', 'Diğer'].map((k) =>
+            `<option value="${k}" ${p?.kategori === k ? 'selected' : ''}>${k}</option>`).join('')}
+        </select>
+        <textarea id="pNot" class="swal2-textarea" placeholder="Not (opsiyonel)">${this._esc(p?.not || '')}</textarea>
+      `,
+      showCancelButton: true,
+      confirmButtonText: p ? 'Kaydet' : 'Ekle',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C',
+      preConfirm: () => {
+        const baslik = document.getElementById('pBaslik')?.value.trim() || '';
+        const tutar = this._toNum(document.getElementById('pTutar')?.value, 0);
+        if (!baslik) {
+          Swal.showValidationMessage('Başlık gerekli');
+          return false;
+        }
+        if (tutar <= 0) {
+          Swal.showValidationMessage('Geçerli bir tutar girin');
+          return false;
+        }
+        return {
+          baslik,
+          tutar,
+          tarih: this._safeDateStr(document.getElementById('pTarih')?.value),
+          kategori: document.getElementById('pKategori')?.value || 'Diğer',
+          not: (document.getElementById('pNot')?.value || '').trim()
+        };
+      }
+    }).then(async (res) => {
+      if (!res.isConfirmed || !res.value) return;
+      const cur = [...this._planYukle()];
+      if (p) {
+        const idx = cur.findIndex((x) => String(x.id) === String(p.id));
+        if (idx > -1) cur[idx] = { ...cur[idx], ...res.value };
+        await this._log('plan_guncelle', `${res.value.baslik} (${this._fmtTL(res.value.tutar)})`);
+      } else {
+        cur.push({ id: 'plan-' + Date.now(), tamamlandi: false, arsivlendi: false, ...res.value });
+        await this._log('plan_ekle', `${res.value.baslik} (${this._fmtTL(res.value.tutar)})`);
+      }
+      this._planKaydet(cur);
+      this._toast(p ? '✅ Plan güncellendi' : '✅ Plan eklendi');
+      this.renderPlanlanan();
+    });
   },
 
   async planToggle(id) {
     const list = [...this._planYukle()];
     const p = list.find((x) => String(x.id) === String(id));
     if (!p) return;
-
-    const yeniDurum = !p.tamamlandi;
-    p.tamamlandi = yeniDurum;
-    // Tamamlandığında otomatik arşivlenip Tamamlanan (Arşiv) bölümünde görünür;
-    // tekrar bekleyene alındığında arşivden çıkar.
-    p.arsivlendi = yeniDurum;
-    p.arsivTarihi = yeniDurum ? this._safeDateStr() : null;
-
+    const nextDone = !Boolean(p.tamamlandi || p.arsivlendi);
+    p.tamamlandi = nextDone;
+    p.arsivlendi = nextDone;
+    p.arsivTarihi = nextDone ? this._safeDateStr() : null;
     this._planKaydet(list);
-    if (typeof addLog === 'function') {
-      await addLog('plan_durum', `${p.baslik} → ${yeniDurum ? 'Tamamlandı (Arşiv)' : 'Bekliyor'}`);
-    }
-    this._toast(yeniDurum ? '📦 Tamamlandı ve arşive eklendi' : '⏳ Aktif listeye geri alındı');
+    await this._log('plan_durum', `${p.baslik} → ${nextDone ? 'Tamamlandı (Arşiv)' : 'Aktif'}`);
+    this._toast(nextDone ? '📦 Tamamlandı ve arşive eklendi' : '⏳ Aktif listeye geri alındı');
     this.renderPlanlanan();
   },
 
+  async planGidereDonustur(id) {
+    const list = [...this._planYukle()];
+    const p = list.find((x) => String(x.id) === String(id));
+    if (!p) return;
+
+    const tutar = Math.abs(this._toNum(p.tutar, 0));
+    const hesaplar = (typeof state !== 'undefined' && Array.isArray(state?.hesaplar)) ? state.hesaplar : [];
+    const txList = (typeof state !== 'undefined' && Array.isArray(state?.islemler)) ? state.islemler : [];
+    const hesap = hesaplar[0] || null;
+
+    if (Array.isArray(txList)) {
+      txList.unshift({
+        id: 'islem-' + Date.now(),
+        tur: 'gider',
+        baslik: p.baslik,
+        tutar: -tutar,
+        tarih: this._safeDateStr(p.tarih),
+        kategori: p.kategori || 'Diğer',
+        hesapId: hesap?.id || null,
+        aciklama: p.not ? `[Planlanan] ${p.not}` : '[Planlanan Gider]'
+      });
+    }
+    if (hesap) {
+      hesap.bakiye = this._toNum(hesap.bakiye, 0) - tutar;
+    }
+
+    p.tamamlandi = true;
+    p.arsivlendi = true;
+    p.arsivTarihi = this._safeDateStr();
+    this._planKaydet(list);
+
+    await this._persistKeys(['islemler', 'hesaplar']);
+    await this._log('plan_gider', `${p.baslik} (${this._fmtTL(tutar)}) işlemlere aktarıldı`);
+    this._toast('✅ Planlanan gider işlemlere aktarıldı ve arşivlendi');
+    if (typeof this.loadPage === 'function') this.loadPage('islemler');
+    else this.renderPlanlanan();
+  },
+
+  planDetay(id) {
+    if (typeof Swal === 'undefined') return;
+    const list = this._planYukle();
+    const p = list.find((x) => String(x.id) === String(id));
+    if (!p) return;
+    const done = Boolean(p.tamamlandi || p.arsivlendi);
+
+    Swal.fire({
+      title: this._esc(p.baslik),
+      customClass: { popup: 'detail-popup' },
+      html: `
+        <div class="detail-row"><span class="dl">Tutar</span><span class="dv">${this._fmtTL(p.tutar)}</span></div>
+        <div class="detail-row"><span class="dl">Tarih</span><span class="dv">${this._esc(this._fmtEvrakTarihi(p.tarih, 'Tarihsiz'))}</span></div>
+        <div class="detail-row"><span class="dl">Kategori</span><span class="dv">${this._esc(p.kategori || '—')}</span></div>
+        <div class="detail-row"><span class="dl">Durum</span><span class="dv">${done ? '📦 Tamamlandı (Arşiv)' : '⏳ Aktif'}</span></div>
+        ${p.not ? `<div class="detail-row"><span class="dl">Not</span><span class="dv">${this._esc(p.not)}</span></div>` : ''}
+      `,
+      showCancelButton: true,
+      showDenyButton: true,
+      confirmButtonText: done ? 'Aktife Al' : 'Düzenle',
+      denyButtonText: 'Sil',
+      cancelButtonText: 'Kapat',
+      confirmButtonColor: '#0F2A5C',
+      denyButtonColor: '#B91C1C',
+      footer: !done
+        ? `<button type="button" class="btn btn-success btn-sm" id="swalGidereAktarBtn"><i class="fas fa-arrow-right-to-bracket"></i> Gerçekleşen Gidere Aktar</button>`
+        : ''
+    }).then(async (res) => {
+      if (res.isConfirmed) {
+        if (done) await this.planToggle(id);
+        else this.openPlanEkle(id);
+      } else if (res.isDenied) {
+        const cur = this._planYukle().filter((x) => String(x.id) !== String(id));
+        this._planKaydet(cur);
+        await this._log('plan_sil', p.baslik);
+        this._toast('🗑️ Plan silindi', 'info');
+        this.renderPlanlanan();
+      }
+    });
+
+    setTimeout(() => {
+      const btn = document.getElementById('swalGidereAktarBtn');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          Swal.close();
+          this.planGidereDonustur(id);
+        });
+      }
+    }, 30);
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     3. HESAPLAR ARASI TRANSFER
+     ═══════════════════════════════════════════════════════════════ */
+  openTransferModal() {
+    if (typeof Swal === 'undefined') return;
+    const H = (typeof state !== 'undefined' && Array.isArray(state?.hesaplar)) ? state.hesaplar : [];
+    if (H.length < 2) {
+      Swal.fire({
+        icon: 'info',
+        title: 'Transfer için en az 2 hesap gerekli',
+        text: 'Kaynak ve hedef hesap seçebilmek için en az iki hesap/kart tanımlamalısın.',
+        confirmButtonColor: '#0F2A5C'
+      });
+      return;
+    }
+
+    const renderOpts = (selectedId = '') => H.map((h) => {
+      const ad = h.ad || h.isim || h.banka || 'Hesap';
+      const bakiyeStr = this._fmtTL(h.bakiye);
+      const sel = String(h.id) === String(selectedId) ? 'selected' : '';
+      return `<option value="${this._esc(h.id)}" ${sel}>${this._esc(ad)} (${bakiyeStr})</option>`;
+    }).join('');
+
+    const defaultKaynak = H[0].id;
+    const defaultHedef = (H.find((x) => String(x.id) !== String(defaultKaynak)) || H[1]).id;
+
+    Swal.fire({
+      title: 'Hesaplar Arası Transfer',
+      html: `
+        <div class="form-group" style="margin-bottom:10px;text-align:left;">
+          <label class="form-label">Kaynak Hesap</label>
+          <select id="trKaynak" class="swal2-select">${renderOpts(defaultKaynak)}</select>
+        </div>
+        <div class="form-group" style="margin-bottom:10px;text-align:left;">
+          <label class="form-label">Hedef Hesap</label>
+          <select id="trHedef" class="swal2-select">${renderOpts(defaultHedef)}</select>
+        </div>
+        <div id="trBakiyeOnizleme" style="font-size:12px;color:var(--text2);background:var(--surface2,rgba(15,42,92,.05));padding:8px 10px;border-radius:8px;margin-bottom:10px;text-align:left;"></div>
+        <div class="form-group" style="margin-bottom:10px;text-align:left;">
+          <label class="form-label">Tutar (₺)</label>
+          <input id="trTutar" type="number" inputmode="decimal" step="0.01" min="0.01" class="swal2-input" placeholder="0,00">
+        </div>
+        <div class="form-group" style="margin-bottom:10px;text-align:left;">
+          <label class="form-label">Tarih</label>
+          <input id="trTarih" type="date" class="swal2-input" value="${this._safeDateStr()}">
+        </div>
+        <div class="form-group" style="text-align:left;">
+          <label class="form-label">Açıklama</label>
+          <input id="trAciklama" type="text" class="swal2-input" placeholder="Opsiyonel">
+        </div>
+      `,
+      didOpen: () => {
+        const kEl = document.getElementById('trKaynak');
+        const hEl = document.getElementById('trHedef');
+        const tEl = document.getElementById('trTutar');
+        const onizleme = document.getElementById('trBakiyeOnizleme');
+
+        const guncelleOnizleme = () => {
+          const kAcc = H.find((x) => String(x.id) === String(kEl?.value));
+          const hAcc = H.find((x) => String(x.id) === String(hEl?.value));
+          const tutar = Math.max(0, this._toNum(tEl?.value, 0));
+          if (!kAcc || !hAcc || !onizleme) return;
+
+          if (String(kAcc.id) === String(hAcc.id)) {
+            onizleme.innerHTML = `<span style="color:#DC2626;font-weight:600;">Kaynak ve hedef hesap aynı seçilemez.</span>`;
+            return;
+          }
+          onizleme.innerHTML = `
+            <div><strong>Kaynak Sonrası:</strong> ${this._fmtTL(this._toNum(kAcc.bakiye, 0) - tutar)}</div>
+            <div><strong>Hedef Sonrası:</strong> ${this._fmtTL(this._toNum(hAcc.bakiye, 0) + tutar)}</div>
+          `;
+        };
+
+        kEl?.addEventListener('change', guncelleOnizleme);
+        hEl?.addEventListener('change', guncelleOnizleme);
+        tEl?.addEventListener('input', guncelleOnizleme);
+        guncelleOnizleme();
+      },
+      showCancelButton: true,
+      confirmButtonText: 'Transfer Yap',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C',
+      preConfirm: () => {
+        const kaynak = document.getElementById('trKaynak')?.value;
+        const hedef = document.getElementById('trHedef')?.value;
+        const tutar = this._toNum(document.getElementById('trTutar')?.value, 0);
+        const tarih = this._safeDateStr(document.getElementById('trTarih')?.value);
+        const acik = (document.getElementById('trAciklama')?.value || '').trim();
+
+        if (!kaynak || !hedef) {
+          Swal.showValidationMessage('Kaynak ve hedef hesap seçin');
+          return false;
+        }
+        if (String(kaynak) === String(hedef)) {
+          Swal.showValidationMessage('Kaynak ve hedef hesap aynı olamaz');
+          return false;
+        }
+        if (tutar <= 0) {
+          Swal.showValidationMessage('Geçerli bir transfer tutarı girin');
+          return false;
+        }
+        return { kaynak, hedef, tutar, tarih, acik };
+      }
+    }).then((res) => {
+      if (!res.isConfirmed || !res.value) return;
+      this._transferYap(res.value);
+    });
+  },
+
+  async _transferYap({ kaynak, hedef, tutar, tarih, acik }) {
+    const H = (typeof state !== 'undefined' && Array.isArray(state?.hesaplar)) ? state.hesaplar : [];
+    const TX = (typeof state !== 'undefined' && Array.isArray(state?.islemler)) ? state.islemler : [];
+    const k = H.find((h) => String(h.id) === String(kaynak));
+    const h = H.find((x) => String(x.id) === String(hedef));
+    if (!k || !h || String(k.id) === String(h.id)) return;
+
+    const netTutar = Math.abs(this._toNum(tutar, 0));
+    if (netTutar <= 0) return;
+
+    const kAd = k.ad || k.isim || k.banka || 'Hesap';
+    const hAd = h.ad || h.isim || h.banka || 'Hesap';
+    const trTarih = this._safeDateStr(tarih);
+
+    k.bakiye = this._toNum(k.bakiye, 0) - netTutar;
+    h.bakiye = this._toNum(h.bakiye, 0) + netTutar;
+
+    const now = Date.now();
+    TX.unshift(
+      {
+        id: 'tr-' + now + '-out',
+        tur: 'transfer',
+        baslik: `Transfer → ${hAd}`,
+        tutar: -netTutar,
+        tarih: trTarih,
+        kategori: 'Transfer',
+        hesapId: k.id,
+        aciklama: acik,
+        transferKarsiId: h.id,
+        transferYonu: 'out'
+      },
+      {
+        id: 'tr-' + now + '-in',
+        tur: 'transfer',
+        baslik: `Transfer ← ${kAd}`,
+        tutar: netTutar,
+        tarih: trTarih,
+        kategori: 'Transfer',
+        hesapId: h.id,
+        aciklama: acik,
+        transferKarsiId: k.id,
+        transferYonu: 'in'
+      }
+    );
+
+    await this._persistKeys(['hesaplar', 'islemler']);
+    await this._log('transfer', `${kAd} → ${hAd}: ${this._fmtTL(netTutar)}`);
+    this._toast(`✅ ${this._fmtTL(netTutar)} transfer edildi`);
+
+    if (typeof this.loadPage === 'function') {
+      this.loadPage('islemler');
+    } else if (this.currentPage === 'dashboard' && typeof this.renderDashboard === 'function') {
+      await this.renderDashboard();
+    }
+  },
+
+
+  
+
+  
   /* ══════════════════════════════════════
      DASHBOARD
   ══════════════════════════════════════ */
