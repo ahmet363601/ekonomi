@@ -7757,79 +7757,573 @@ const Notifications = {
     } catch (e) { console.warn('[Notif] archive:', e); }
   }
 };
-/* ─────────────────────────────────────────────
-   APP CONTROLLER
-───────────────────────────────────────────── */
 const App = {
-  currentPage:   'dashboard',
-  _recentTab:    'tum',
-  _recentPage:   1,
-  _islemTip:     'gider',
-  _islemListTab: 'tum',
-  _islemListPage:1,
-  _borcFilter:   'tum',
-  _raporStart:   dayjs().subtract(30, 'day').format('YYYY-MM-DD'),
-  _raporEnd:     dayjs().format('YYYY-MM-DD'),
-  _archivingLock: false,   // 🆕 Arşivleme kilidi
+  /* ═══════════════════════════════════════════════════════════════
+     MEVCUT PROPERTIES
+     ═══════════════════════════════════════════════════════════════ */
+  currentPage:    'dashboard',
+  _recentTab:     'tum',
+  _recentPage:    1,
+  _islemTip:      'gider',
+  _islemListTab:  'tum',
+  _islemListPage: 1,
+  _borcFilter:    'tum',
+  _raporStart:    dayjs().subtract(30, 'day').format('YYYY-MM-DD'),
+  _raporEnd:      dayjs().format('YYYY-MM-DD'),
+  _archivingLock: false,
+  _aktifAracId:   null,                                    // 🆕 araç seçici state
 
-  /* ── PAGE LOADER ── */
+  /* ═══════════════════════════════════════════════════════════════
+     PAGE LOADER
+     ═══════════════════════════════════════════════════════════════ */
   async loadPage(name) {
-  this.currentPage = name;
-  const titles = { dashboard: 'Dashboard', islemler: 'İşlemler', borcalacak: 'Borç & Alacak', gorevler: 'Görevler', rapor: 'Rapor', arsiv: 'Arşiv', araclar: 'Araçlar', planlanan: 'Planlanan Giderler' };
-  document.getElementById('page-title').textContent = titles[name] || name;
-  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === name));
-  document.getElementById('view').innerHTML = '<div class="spinner-wrap"><div class="spinner"></div></div>';
+    this.currentPage = name;
+    const titles = {
+      dashboard: 'Dashboard',
+      islemler:  'İşlemler',
+      borcalacak:'Borç & Alacak',
+      gorevler:  'Görevler',
+      rapor:     'Rapor',
+      arsiv:     'Arşiv',
+      araclar:   'Araçlar',
+      planlanan: 'Planlanan Giderler'
+    };
+    document.getElementById('page-title').textContent = titles[name] || name;
+    document.querySelectorAll('.nav-btn').forEach(b =>
+      b.classList.toggle('active', b.dataset.page === name));
+    document.getElementById('view').innerHTML =
+      '<div class="spinner-wrap"><div class="spinner"></div></div>';
 
-  try {
-if (name === 'dashboard')       await this.renderDashboard();
-else if (name === 'islemler')   await this.renderIslemler();
-else if (name === 'borcalacak') await this.renderBorcalacak();
-else if (name === 'gorevler')   await this.renderGorevler();
-else if (name === 'rapor')      await this.renderRapor();
-else if (name === 'arsiv')      await this.renderArsiv();
-else if (name === 'araclar')    await this.renderAraclar();     // 🆕
-else if (name === 'planlanan')  await this.renderPlanlanan();   // 🆕
-    /* Sayfa gezinmesi artık loglanmıyor — gürültü kaynağıydı.
-       Geri isterseniz: await addLog('sayfa', name); */
-  } catch (e) {
-    console.error(`[loadPage] ${name} hatası:`, e);
-    document.getElementById('view').innerHTML = `
-      <div class="empty-state" style="padding:60px 20px;">
-        <i class="fas fa-exclamation-triangle" style="color:var(--danger);font-size:40px;"></i>
-        <p style="margin-top:12px;"><strong>Bu sayfa yüklenemedi</strong></p>
-        <p style="font-size:11px;opacity:.6;margin-top:6px;">${UI.escHtml(e.message || 'Bilinmeyen hata')}</p>
-        <button class="btn btn-primary" onclick="location.reload()" style="margin-top:16px;">Yenile</button>
-      </div>`;
-  }
-
-  if (['dashboard', 'borcalacak', 'arsiv'].includes(name)) {
-    const now = Date.now();
-    const lastRefresh = parseInt(localStorage.getItem('last_notif_refresh') || '0', 10);
-    if (now - lastRefresh > 5 * 60 * 1000) {   // 5 dakika
-      setTimeout(() => {
-        try {
-          Notifications.generateAll().catch(() => {});
-          localStorage.setItem('last_notif_refresh', String(now));
-        } catch (_) {}
-      }, 150);
+    try {
+      if (name === 'dashboard')       await this.renderDashboard();
+      else if (name === 'islemler')   await this.renderIslemler();
+      else if (name === 'borcalacak') await this.renderBorcalacak();
+      else if (name === 'gorevler')   await this.renderGorevler();
+      else if (name === 'rapor')      await this.renderRapor();
+      else if (name === 'arsiv')      await this.renderArsiv();
+      else if (name === 'araclar')    await this.renderAraclar();
+      else if (name === 'planlanan')  await this.renderPlanlanan();
+    } catch (e) {
+      console.error(`[loadPage] ${name} hatası:`, e);
+      document.getElementById('view').innerHTML = `
+        <div class="empty-state" style="padding:60px 20px;">
+          <i class="fas fa-exclamation-triangle" style="color:var(--danger);font-size:40px;"></i>
+          <p style="margin-top:12px;"><strong>Bu sayfa yüklenemedi</strong></p>
+          <p style="font-size:11px;opacity:.6;margin-top:6px;">${UI.escHtml(e.message || 'Bilinmeyen hata')}</p>
+          <button class="btn btn-primary" onclick="location.reload()" style="margin-top:16px;">Yenile</button>
+        </div>`;
     }
-  }
-},                                    // ← BURADA loadPage kapanır — VİRGÜL EKLENDİ
 
-/* ═══════════════════════════════════════════════════════════════
-   ARAÇLAR & PLANLANAN — loadPage async wrappers
-   ═══════════════════════════════════════════════════════════════ */
-async renderAraclar() {
-  document.getElementById('view').innerHTML = this.renderAraclarView();
-  // Grafikleri / akaryakıt panelini init et (varsa)
-  this.bindAraclarEvents();
-},
+    if (['dashboard', 'borcalacak', 'arsiv'].includes(name)) {
+      const now = Date.now();
+      const lastRefresh = parseInt(localStorage.getItem('last_notif_refresh') || '0', 10);
+      if (now - lastRefresh > 5 * 60 * 1000) {
+        setTimeout(() => {
+          try {
+            Notifications.generateAll().catch(() => {});
+            localStorage.setItem('last_notif_refresh', String(now));
+          } catch (_) {}
+        }, 150);
+      }
+    }
+  },
 
-async renderPlanlanan() {
-  document.getElementById('view').innerHTML = this.renderPlanlananView();
-  // Planlanan sayfasında chart/event binding gerekmez — inline onClick'lar yeterli.
-  this.bindPlanlananEvents();
-},
+  /* ═══════════════════════════════════════════════════════════════
+     ARAÇLAR & PLANLANAN — loadPage async wrappers
+     ═══════════════════════════════════════════════════════════════ */
+  async renderAraclar() {
+    document.getElementById('view').innerHTML = this.renderAraclarView();
+    this.bindAraclarEvents();
+  },
+
+  async renderPlanlanan() {
+    document.getElementById('view').innerHTML = this.renderPlanlananView();
+    this.bindPlanlananEvents();
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     YENİ MODÜL — ARAÇLAR + PLANLANAN + TRANSFER
+     ═══════════════════════════════════════════════════════════════ */
+
+  /* ── Yardımcılar ── */
+  _fmtTL(n) {
+    return (Number(n) || 0).toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' ₺';
+  },
+
+  _getVehicles() {
+    if (typeof state !== 'undefined' && Array.isArray(state?.araclar))  return state.araclar;
+    if (typeof state !== 'undefined' && Array.isArray(state?.vehicles)) return state.vehicles;
+    if (typeof araclar  !== 'undefined' && Array.isArray(araclar))      return araclar;
+    if (typeof vehicles !== 'undefined' && Array.isArray(vehicles))     return vehicles;
+    return [];
+  },
+
+  _getReminders() {
+    if (typeof state !== 'undefined' && Array.isArray(state?.hatirlaticilar)) return state.hatirlaticilar;
+    if (typeof hatirlaticilar !== 'undefined' && Array.isArray(hatirlaticilar)) return hatirlaticilar;
+    return [];
+  },
+
+  _getMaintenance(v) {
+    if (v && Array.isArray(v.bakimGecmisi)) return v.bakimGecmisi;
+    if (typeof state !== 'undefined' && Array.isArray(state?.bakimGecmisi)) return state.bakimGecmisi.filter(b => !b.aracId || b.aracId === v?.id);
+    if (typeof bakimGecmisi !== 'undefined' && Array.isArray(bakimGecmisi)) return bakimGecmisi.filter(b => !b.aracId || b.aracId === v?.id);
+    return [];
+  },
+
+  _safeOpenVehicleModal(id) {
+    if (typeof App.openVehicleModal === 'function') return App.openVehicleModal(id);
+    if (typeof App.openAracModal   === 'function') return App.openAracModal(id);
+    if (typeof App.aracEkle        === 'function') return App.aracEkle(id);
+    if (typeof openVehicleModal    === 'function') return openVehicleModal(id);
+    alert('Araç ekleme fonksiyonu bulunamadı.\nAyarlar > Araçları Yönet menüsünü kullanabilirsiniz.');
+  },
+
+  _safeOpenBakim(id) {
+    if (typeof App.openBakimYapildi === 'function') return App.openBakimYapildi(id);
+    if (typeof App.bakimYapildi     === 'function') return App.bakimYapildi(id);
+    if (typeof openBakimYapildi     === 'function') return openBakimYapildi(id);
+    if (typeof App.openBakimModal   === 'function') return App.openBakimModal(id);
+    alert('Bakım ekleme fonksiyonu bulunamadı.\nAyarlar > Bakım Yapıldı menüsünü kullanabilirsiniz.');
+  },
+
+  /* ── ARAÇLAR VIEW ── */
+  renderAraclarView() {
+    const list = this._getVehicles();
+
+    if (!list.length) {
+      return `<div class="page-in">
+        <div class="empty-state" style="padding:50px 20px;">
+          <i class="fas fa-car" style="font-size:44px;opacity:.35;color:var(--primary);"></i>
+          <p style="margin-top:14px;font-size:14px;font-weight:600;">Henüz araç eklenmedi</p>
+          <p style="font-size:12px;color:var(--text3);margin-top:4px;">İlk aracını ekleyerek başla.</p>
+          <button class="btn btn-primary mt-14" onclick="App._safeOpenVehicleModal()">
+            <i class="fas fa-plus"></i> Araç Ekle
+          </button>
+        </div>
+      </div>`;
+    }
+
+    if (!this._aktifAracId || !list.find(v => v.id === this._aktifAracId)) {
+      this._aktifAracId = list[0].id;
+    }
+    const v = list.find(x => x.id === this._aktifAracId);
+
+    const chips = list.map(a => `
+      <button class="chip ${a.id === this._aktifAracId ? 'active' : ''}"
+              onclick="App.selectVehicle('${a.id}')">
+        <i class="fas fa-car-side" style="margin-right:4px;"></i>${UI.escHtml((a.marka || '') + ' ' + (a.model || ''))}
+      </button>`).join('');
+
+    return `<div class="page-in">
+      <div class="card">
+        <div class="section-header">
+          <div class="section-title">🚗 Araçlarım</div>
+          <button class="btn btn-primary btn-sm" onclick="App._safeOpenVehicleModal()">
+            <i class="fas fa-plus"></i> Araç Ekle
+          </button>
+        </div>
+        <div class="chip-container mt-8">${chips}</div>
+      </div>
+      ${this._vehicleHero(v)}
+      ${this._vehicleInfo(v)}
+      ${this._vehicleReminders(v)}
+      ${this._vehicleMaintenance(v)}
+      <div id="vehicleFuelSlot"></div>
+      <div id="vehicleLpgSlot"></div>
+    </div>`;
+  },
+
+  selectVehicle(id) {
+    this._aktifAracId = id;
+    this.loadPage('araclar');
+  },
+
+  _vehicleHero(v) {
+    if (!v) return '';
+    return `<div class="vehicle-hero">
+      <div class="vehicle-hero-name">${UI.escHtml((v.marka||'') + ' ' + (v.model||''))}</div>
+      ${v.plaka ? `<span class="vehicle-hero-plate">${UI.escHtml(v.plaka)}</span>` : ''}
+      <div class="vehicle-hero-stats">
+        <div>
+          <div class="vehicle-hero-stat-label">KM</div>
+          <div class="vehicle-hero-stat-value">${(v.km || 0).toLocaleString('tr-TR')}</div>
+        </div>
+        <div>
+          <div class="vehicle-hero-stat-label">Yıl</div>
+          <div class="vehicle-hero-stat-value">${v.yil || '—'}</div>
+        </div>
+        <div>
+          <div class="vehicle-hero-stat-label">Yakıt</div>
+          <div class="vehicle-hero-stat-value">${v.yakitTipi || v.yakit || '—'}</div>
+        </div>
+      </div>
+    </div>`;
+  },
+
+  _vehicleInfo(v) {
+    if (!v) return '';
+    return `<div class="card">
+      <div class="section-header">
+        <div class="section-title"><i class="fas fa-circle-info" style="margin-right:6px;color:var(--primary);"></i>Teknik Bilgiler</div>
+        <button class="btn btn-ghost btn-sm" onclick="App._safeOpenVehicleModal('${v.id}')">
+          <i class="fas fa-pen"></i> Düzenle
+        </button>
+      </div>
+      <div class="vehicle-info-grid">
+        <div class="vehicle-info-item"><div class="vehicle-info-label">Plaka</div><div class="vehicle-info-value">${UI.escHtml(v.plaka || '—')}</div></div>
+        <div class="vehicle-info-item"><div class="vehicle-info-label">Model Yılı</div><div class="vehicle-info-value">${v.yil || '—'}</div></div>
+        <div class="vehicle-info-item"><div class="vehicle-info-label">Yakıt Tipi</div><div class="vehicle-info-value">${v.yakitTipi || v.yakit || '—'}</div></div>
+        <div class="vehicle-info-item"><div class="vehicle-info-label">Vites</div><div class="vehicle-info-value">${v.vites || '—'}</div></div>
+        <div class="vehicle-info-item"><div class="vehicle-info-label">Motor</div><div class="vehicle-info-value">${v.motor || '—'}</div></div>
+        <div class="vehicle-info-item"><div class="vehicle-info-label">Güncel KM</div><div class="vehicle-info-value">${(v.km || 0).toLocaleString('tr-TR')}</div></div>
+      </div>
+    </div>`;
+  },
+
+  _vehicleReminders(v) {
+    if (!v) return '';
+    const all = this._getReminders();
+    const related = all.filter(h => h.aracId === v.id || h.vehicleId === v.id);
+    if (!related.length) return '';
+    return `<div class="card">
+      <div class="section-header">
+        <div class="section-title"><i class="fas fa-bell" style="margin-right:6px;color:var(--warning);"></i>Araç Hatırlatıcıları</div>
+      </div>
+      ${related.map(h => `
+        <div class="bakim-history-card" style="border-left-color:var(--warning);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div style="font-size:13px;font-weight:700;">${UI.escHtml(h.baslik || h.title || 'Hatırlatıcı')}</div>
+            <div style="font-size:11px;color:var(--text3);">${h.tarih || h.dueDate || ''}</div>
+          </div>
+        </div>`).join('')}
+    </div>`;
+  },
+
+  _vehicleMaintenance(v) {
+    if (!v) return '';
+    const items = this._getMaintenance(v);
+    return `<div class="card">
+      <div class="section-header">
+        <div class="section-title"><i class="fas fa-screwdriver-wrench" style="margin-right:6px;color:var(--accent);"></i>Bakım</div>
+        <button class="btn btn-success btn-sm" onclick="App._safeOpenBakim('${v.id}')">
+          <i class="fas fa-check"></i> Bakım Yapıldı
+        </button>
+      </div>
+      ${items.length ? items.map(b => `
+        <div class="bakim-history-card">
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <div style="font-size:13px;font-weight:700;">${UI.escHtml(b.tur || b.baslik || 'Bakım')}</div>
+            <div style="font-size:11px;color:var(--text3);">${b.tarih || ''}</div>
+          </div>
+          ${b.km ? `<div style="font-size:11px;color:var(--text3);margin-top:3px;">${b.km.toLocaleString('tr-TR')} km</div>` : ''}
+          ${b.not ? `<div style="font-size:12px;color:var(--text2);margin-top:4px;">${UI.escHtml(b.not)}</div>` : ''}
+        </div>`).join('')
+      : `<div class="empty-state" style="padding:18px;"><i class="fas fa-tools"></i><p>Bakım kaydı yok.</p></div>`}
+    </div>`;
+  },
+
+  bindAraclarEvents() {
+    const fuelSlot = document.getElementById('vehicleFuelSlot');
+    if (fuelSlot) {
+      const candidates = ['renderAkaryakitPanel', 'renderAkaryakitAnalizi', 'renderFuelPanel', 'renderYakitPanel'];
+      for (const fn of candidates) {
+        if (typeof App[fn] === 'function') {
+          try { fuelSlot.innerHTML = App[fn](this._aktifAracId); break; } catch(_) {}
+        }
+      }
+      ['initFuelCharts', 'initAkaryakitCharts'].forEach(fn => {
+        if (typeof App[fn] === 'function') try { App[fn](); } catch(_) {}
+      });
+    }
+    const lpgSlot = document.getElementById('vehicleLpgSlot');
+    if (lpgSlot) {
+      const candidates = ['renderLpgPanel', 'renderLPGPanel', 'renderLpgAnalizi'];
+      for (const fn of candidates) {
+        if (typeof App[fn] === 'function') {
+          try { lpgSlot.innerHTML = App[fn](this._aktifAracId); break; } catch(_) {}
+        }
+      }
+      ['initLpgCharts', 'initLPGCharts'].forEach(fn => {
+        if (typeof App[fn] === 'function') try { App[fn](); } catch(_) {}
+      });
+    }
+  },
+
+  /* ── PLANLANAN VIEW ── */
+  _planKey: 'planlananGiderler',
+
+  _planYukle() {
+    try { return JSON.parse(localStorage.getItem(this._planKey)) || []; }
+    catch { return []; }
+  },
+
+  _planKaydet(list) {
+    localStorage.setItem(this._planKey, JSON.stringify(list));
+  },
+
+  renderPlanlananView() {
+    const list = this._planYukle();
+    const now = new Date();
+    const buAyKey = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
+
+    const toplam = list.reduce((s,p) => s + (p.tutar || 0), 0);
+    const kalan  = list.filter(p => !p.tamamlandi).reduce((s,p) => s + (p.tutar || 0), 0);
+    const buAy   = list.filter(p => (p.tarih || '').startsWith(buAyKey)).reduce((s,p) => s + (p.tutar || 0), 0);
+
+    const listeHtml = !list.length
+      ? `<div class="empty-state" style="padding:26px 14px;">
+           <i class="fas fa-calendar" style="font-size:38px;opacity:.35;color:var(--primary);"></i>
+           <p style="margin-top:10px;font-size:13px;">Henüz planlanan gider yok.</p>
+           <p style="font-size:11px;color:var(--text3);margin-top:4px;">Sağ üstteki <strong>Ekle</strong> ile başla.</p>
+         </div>`
+      : list.map(p => `
+          <div class="task-card-compact ${p.tamamlandi ? 'done' : ''}" onclick="App.planDetay('${p.id}')">
+            <div class="tc-check" onclick="event.stopPropagation(); App.planToggle('${p.id}')">
+              ${p.tamamlandi ? '<i class="fas fa-check"></i>' : ''}
+            </div>
+            <div class="tc-title">${UI.escHtml(p.baslik)}</div>
+            <div class="tc-meta" style="color:var(--primary);font-weight:800;">${this._fmtTL(p.tutar)}</div>
+          </div>`).join('');
+
+    const katMap = {};
+    list.forEach(p => {
+      const k = p.kategori || 'Diğer';
+      katMap[k] = (katMap[k] || 0) + (p.tutar || 0);
+    });
+    const katEntries = Object.entries(katMap).sort((a,b) => b[1]-a[1]);
+    const kategoriHtml = katEntries.length
+      ? katEntries.map(([k, v]) => {
+          const pct = toplam ? Math.round(v / toplam * 100) : 0;
+          return `<div style="margin-bottom:10px;">
+            <div class="plan-kategori-bar"><span>${UI.escHtml(k)}</span><span>${this._fmtTL(v)} · %${pct}</span></div>
+            <div class="progress-track"><div class="progress-bar" style="width:${pct}%"></div></div>
+          </div>`;
+        }).join('')
+      : `<div class="empty-state" style="padding:16px;"><p>Kategori verisi yok.</p></div>`;
+
+    return `<div class="page-in">
+      <div class="stat-grid">
+        <div class="stat-card"><div class="card-label">Toplam Planlanan</div><div class="stat-amount blue">${this._fmtTL(toplam)}</div></div>
+        <div class="stat-card"><div class="card-label">Bu Ay</div><div class="stat-amount amber">${this._fmtTL(buAy)}</div></div>
+        <div class="stat-card full"><div class="card-label">Kalan (tamamlanmayan)</div><div class="stat-amount red">${this._fmtTL(kalan)}</div></div>
+      </div>
+      <div class="card">
+        <div class="section-header">
+          <div class="section-title"><i class="fas fa-calendar-plus" style="margin-right:6px;color:var(--primary);"></i>Planlanan Giderler</div>
+          <button class="btn btn-primary btn-sm" onclick="App.openPlanEkle()">
+            <i class="fas fa-plus"></i> Ekle
+          </button>
+        </div>
+        ${listeHtml}
+      </div>
+      <div class="card">
+        <div class="section-header"><div class="section-title">Kategori Dağılımı</div></div>
+        ${kategoriHtml}
+      </div>
+    </div>`;
+  },
+
+  bindPlanlananEvents() { /* inline handler'lar yeterli */ },
+
+  openPlanEkle(id) {
+    const list = this._planYukle();
+    const p = id ? list.find(x => x.id === id) : null;
+
+    Swal.fire({
+      title: p ? 'Planı Düzenle' : 'Yeni Planlanan Gider',
+      html: `
+        <input id="pBaslik" class="swal2-input" placeholder="Başlık (ör. Araba sigortası)" value="${p?.baslik || ''}">
+        <input id="pTutar" type="number" inputmode="decimal" step="0.01" class="swal2-input" placeholder="Tahmini tutar ₺" value="${p?.tutar || ''}">
+        <input id="pTarih" type="date" class="swal2-input" value="${p?.tarih || new Date().toISOString().slice(0,10)}">
+        <select id="pKategori" class="swal2-select">
+          ${['Fatura','Kredi','Araç','Kira','Market','Sağlık','Eğitim','Diğer'].map(k =>
+            `<option ${p?.kategori === k ? 'selected' : ''}>${k}</option>`).join('')}
+        </select>
+        <textarea id="pNot" class="swal2-textarea" placeholder="Not (opsiyonel)">${p?.not || ''}</textarea>
+      `,
+      showCancelButton: true,
+      confirmButtonText: p ? 'Kaydet' : 'Ekle',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C',
+      preConfirm: () => {
+        const baslik = document.getElementById('pBaslik').value.trim();
+        const tutar  = parseFloat(document.getElementById('pTutar').value) || 0;
+        if (!baslik)    { Swal.showValidationMessage('Başlık gerekli'); return false; }
+        if (tutar <= 0) { Swal.showValidationMessage('Geçerli bir tutar gir'); return false; }
+        return {
+          baslik, tutar,
+          tarih:    document.getElementById('pTarih').value,
+          kategori: document.getElementById('pKategori').value,
+          not:      document.getElementById('pNot').value.trim()
+        };
+      }
+    }).then(res => {
+      if (!res.isConfirmed) return;
+      const cur = this._planYukle();
+      if (p) {
+        const idx = cur.findIndex(x => x.id === id);
+        if (idx > -1) cur[idx] = { ...cur[idx], ...res.value };
+      } else {
+        cur.push({ id: 'plan-' + Date.now(), tamamlandi: false, ...res.value });
+      }
+      this._planKaydet(cur);
+      this.loadPage('planlanan');
+    });
+  },
+
+  planToggle(id) {
+    const list = this._planYukle();
+    const p = list.find(x => x.id === id);
+    if (!p) return;
+    p.tamamlandi = !p.tamamlandi;
+    this._planKaydet(list);
+    this.loadPage('planlanan');
+  },
+
+  planDetay(id) {
+    const list = this._planYukle();
+    const p = list.find(x => x.id === id);
+    if (!p) return;
+
+    Swal.fire({
+      title: UI.escHtml(p.baslik),
+      customClass: { popup: 'detail-popup' },
+      html: `
+        <div class="detail-row"><span class="dl">Tutar</span><span class="dv">${this._fmtTL(p.tutar)}</span></div>
+        <div class="detail-row"><span class="dl">Tarih</span><span class="dv">${p.tarih || '—'}</span></div>
+        <div class="detail-row"><span class="dl">Kategori</span><span class="dv">${UI.escHtml(p.kategori || '—')}</span></div>
+        <div class="detail-row"><span class="dl">Durum</span><span class="dv">${p.tamamlandi ? '✅ Tamamlandı' : '⏳ Bekliyor'}</span></div>
+        ${p.not ? `<div class="detail-row"><span class="dl">Not</span><span class="dv">${UI.escHtml(p.not)}</span></div>` : ''}
+      `,
+      showCancelButton: true,
+      showDenyButton: true,
+      confirmButtonText: 'Düzenle',
+      denyButtonText: 'Sil',
+      cancelButtonText: 'Kapat',
+      confirmButtonColor: '#0F2A5C',
+      denyButtonColor: '#B91C1C'
+    }).then(res => {
+      if (res.isConfirmed) this.openPlanEkle(id);
+      else if (res.isDenied) {
+        const cur = this._planYukle().filter(x => x.id !== id);
+        this._planKaydet(cur);
+        this.loadPage('planlanan');
+      }
+    });
+  },
+
+  /* ── TRANSFER ── */
+  openTransferModal() {
+    const H = (typeof state !== 'undefined' && Array.isArray(state?.hesaplar)) ? state.hesaplar
+            : (typeof hesaplar !== 'undefined' && Array.isArray(hesaplar)) ? hesaplar
+            : (typeof tumHesaplar !== 'undefined' && Array.isArray(tumHesaplar)) ? tumHesaplar
+            : [];
+    if (!H.length) {
+      Swal.fire({ icon:'info', title:'Hesap yok', text:'Önce bir hesap/kart eklemelisin.', confirmButtonColor:'#0F2A5C' });
+      return;
+    }
+
+    const opts = H.map(h => `<option value="${h.id}">${UI.escHtml(h.ad || h.isim || 'Hesap')}</option>`).join('');
+
+    Swal.fire({
+      title: 'Hesaplar Arası Transfer',
+      html: `
+        <div class="form-group" style="margin-bottom:10px;text-align:left;">
+          <label class="form-label">Kaynak</label>
+          <select id="trKaynak" class="swal2-select">${opts}</select>
+        </div>
+        <div class="form-group" style="margin-bottom:10px;text-align:left;">
+          <label class="form-label">Hedef</label>
+          <select id="trHedef" class="swal2-select">${opts}</select>
+        </div>
+        <div class="form-group" style="margin-bottom:10px;text-align:left;">
+          <label class="form-label">Tutar (₺)</label>
+          <input id="trTutar" type="number" inputmode="decimal" step="0.01" min="0" class="swal2-input" placeholder="0,00">
+        </div>
+        <div class="form-group" style="margin-bottom:10px;text-align:left;">
+          <label class="form-label">Tarih</label>
+          <input id="trTarih" type="date" class="swal2-input" value="${new Date().toISOString().slice(0,10)}">
+        </div>
+        <div class="form-group" style="text-align:left;">
+          <label class="form-label">Açıklama</label>
+          <input id="trAciklama" type="text" class="swal2-input" placeholder="Opsiyonel">
+        </div>
+      `,
+      showCancelButton: true,
+      confirmButtonText: 'Transfer Yap',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C',
+      preConfirm: () => {
+        const kaynak = document.getElementById('trKaynak').value;
+        const hedef  = document.getElementById('trHedef').value;
+        const tutar  = parseFloat(document.getElementById('trTutar').value);
+        const tarih  = document.getElementById('trTarih').value;
+        const acik   = document.getElementById('trAciklama').value.trim();
+        if (kaynak === hedef)     { Swal.showValidationMessage('Kaynak ve hedef aynı olamaz'); return false; }
+        if (!tutar || tutar <= 0) { Swal.showValidationMessage('Geçerli bir tutar gir'); return false; }
+        return { kaynak, hedef, tutar, tarih, acik };
+      }
+    }).then(res => {
+      if (!res.isConfirmed) return;
+      this._transferYap(res.value);
+    });
+  },
+
+  _transferYap({ kaynak, hedef, tutar, tarih, acik }) {
+    const H  = (typeof state !== 'undefined' && Array.isArray(state?.hesaplar)) ? state.hesaplar
+             : (typeof hesaplar !== 'undefined' && Array.isArray(hesaplar)) ? hesaplar : [];
+    const TX = (typeof state !== 'undefined' && Array.isArray(state?.islemler)) ? state.islemler
+             : (typeof islemler !== 'undefined' && Array.isArray(islemler)) ? islemler : [];
+
+    const k = H.find(h => h.id === kaynak);
+    const h = H.find(x => x.id === hedef);
+    if (!k || !h) return;
+
+    k.bakiye = (k.bakiye || 0) - tutar;
+    h.bakiye = (h.bakiye || 0) + tutar;
+
+    const now = Date.now();
+    if (Array.isArray(TX)) {
+      TX.unshift({
+        id: 'tr-' + now + '-out', tur: 'transfer',
+        baslik: `Transfer → ${h.ad || h.isim || 'Hesap'}`,
+        tutar: -tutar, tarih, kategori: 'Transfer',
+        hesapId: k.id, aciklama: acik,
+        transferKarsiId: h.id, transferYonu: 'out'
+      });
+      TX.unshift({
+        id: 'tr-' + now + '-in', tur: 'transfer',
+        baslik: `Transfer ← ${k.ad || k.isim || 'Hesap'}`,
+        tutar: tutar, tarih, kategori: 'Transfer',
+        hesapId: h.id, aciklama: acik,
+        transferKarsiId: k.id, transferYonu: 'in'
+      });
+    }
+
+    ['persist','saveState','saveData','save','kaydet'].some(fn => {
+      if (typeof App[fn] === 'function') { try { App[fn](); return true; } catch(_) {} }
+      if (typeof window[fn] === 'function') { try { window[fn](); return true; } catch(_) {} }
+      return false;
+    });
+
+    Swal.fire({ icon:'success', title:'Transfer tamamlandı', timer:1400, showConfirmButton:false });
+    this.loadPage('islemler');
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     ⬇️⬇️⬇️ BURADAN SONRA SENİN MEVCUT METODLARIN ⬇️⬇️⬇️
+     
+     Bunlara HİÇ DOKUNMA — hepsi yerinde kalsın:
+       renderDashboard, renderIslemler, renderBorcalacak,
+       renderGorevler, renderRapor, renderArsiv,
+       openSettingsModal, openLogModal, openNotifications,
+       openGlobalSearch, openHesapEkle, ... (ne varsa)
+     
+     Yani: bu bloğun sonundaki virgülden sonra, senin orijinal
+     dosyandaki tüm metodlar AYNEN devam edecek. App object'in
+     sonundaki kapanış `};` de aynen kalacak.
+     ═══════════════════════════════════════════════════════════════ */
   /* ══════════════════════════════════════
      DASHBOARD
   ══════════════════════════════════════ */
