@@ -7827,10 +7827,8 @@ const App = {
       }
     }
   },
-
-
 /* ═══════════════════════════════════════════════════════════════
-     ARAÇLAR + PLANLANAN GİDERLER (ARŞİV) + TRANSFER (TAM TEK BLOK)
+     ARAÇLAR + HESAPLAR ARASI TRANSFER (PLANLANAN KALDIRILDI — TEK BLOK)
      ═══════════════════════════════════════════════════════════════ */
 
   /* ── Ortak Biçimlendirme & Veri Köprüleri ── */
@@ -7953,6 +7951,26 @@ const App = {
       if (typeof window[fn] === 'function') {
         try { await window[fn](); } catch (_) {}
       }
+    }
+  },
+
+  /* ── Menüden "Planlanan" Öğelerini Temizleme & Yönlendirme Koruması ── */
+  stripPlanlananMenus() {
+    const selectors = [
+      '[data-page="planlanan"]',
+      '[data-route="planlanan"]',
+      '[data-target="planlanan"]',
+      'a[href="#planlanan"]',
+      'a[href="#/planlanan"]',
+      'button[onclick*="planlanan"]'
+    ];
+    document.querySelectorAll(selectors.join(',')).forEach((el) => {
+      const item = el.closest('li, .nav-item, .menu-item, .sidebar-item') || el;
+      item.remove();
+    });
+
+    if (this.currentPage === 'planlanan') {
+      this.currentPage = 'araclar';
     }
   },
 
@@ -8185,6 +8203,7 @@ const App = {
 
   /* ── Async Sayfa Sarmalayıcıları ── */
   async renderAraclar() {
+    this.stripPlanlananMenus();
     const view = document.getElementById('view');
     if (!view) return;
     view.innerHTML = this.renderAraclarView();
@@ -8192,10 +8211,12 @@ const App = {
   },
 
   async renderPlanlanan() {
-    const view = document.getElementById('view');
-    if (!view) return;
-    view.innerHTML = this.renderPlanlananView();
-    this.bindPlanlananEvents();
+    this.stripPlanlananMenus();
+    if (typeof this.loadPage === 'function') {
+      this.loadPage('araclar');
+    } else {
+      await this.renderAraclar();
+    }
   },
 
   /* ═══════════════════════════════════════════════════════════════
@@ -8538,6 +8559,8 @@ const App = {
   },
 
   bindAraclarEvents() {
+    this.stripPlanlananMenus();
+
     const fuelSlot = document.getElementById('vehicleFuelSlot');
     if (fuelSlot) {
       let rendered = false;
@@ -8658,7 +8681,6 @@ const App = {
   async _vehicleForm(existing) {
     if (typeof Swal === 'undefined') return;
     const v = existing || {};
-    const currentKm = this._getCurrentKm(v.id);
 
     const swalResult = await Swal.fire({
       title: existing ? '✏️ Aracı Düzenle' : '🚗 Yeni Araç Ekle',
@@ -9012,412 +9034,7 @@ const App = {
   },
 
   /* ═══════════════════════════════════════════════════════════════
-     2. PLANLANAN GİDERLER (ARŞİVLE & TAMAMLANAN BÖLÜMÜ)
-     ═══════════════════════════════════════════════════════════════ */
-  _planKey: 'planlananGiderler',
-  _planFiltreDurum: 'aktif', // aktif | tamamlanan | hepsi
-  _planFiltreKategori: 'Tümü',
-  _planArama: '',
-  _planSirala: 'tarih-asc',
-
-  _planYukle() {
-    try {
-      if (typeof state !== 'undefined' && Array.isArray(state.planlananGiderler)) {
-        return state.planlananGiderler;
-      }
-      const raw = JSON.parse(localStorage.getItem(this._planKey) || '[]');
-      const list = Array.isArray(raw) ? raw : [];
-      if (typeof state !== 'undefined' && state) state.planlananGiderler = list;
-      return list;
-    } catch (_) {
-      return [];
-    }
-  },
-
-  _planKaydet(list) {
-    if (typeof state !== 'undefined' && state) state.planlananGiderler = list;
-    try { localStorage.setItem(this._planKey, JSON.stringify(list)); } catch (_) {}
-  },
-
-  _planFiltrelenmis(list) {
-    const q = (this._planArama || '').trim().toLowerCase();
-    const kat = this._planFiltreKategori || 'Tümü';
-    const durum = this._planFiltreDurum || 'aktif';
-
-    let out = list.filter((p) => {
-      const isDoneOrArchived = Boolean(p.tamamlandi || p.arsivlendi);
-      if (durum === 'aktif' && isDoneOrArchived) return false;
-      if (durum === 'tamamlanan' && !isDoneOrArchived) return false;
-      if (kat !== 'Tümü' && (p.kategori || 'Diğer') !== kat) return false;
-      if (q) {
-        const hay = `${p.baslik || ''} ${p.kategori || ''} ${p.not || ''} ${p.tarih || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-
-    const sirala = this._planSirala || 'tarih-asc';
-    out = [...out].sort((a, b) => {
-      const tA = this._toNum(a.tutar, 0);
-      const tB = this._toNum(b.tutar, 0);
-      if (sirala === 'tutar-desc') return tB - tA;
-      if (sirala === 'tutar-asc')  return tA - tB;
-      if (sirala === 'tarih-desc') return String(b.tarih || '').localeCompare(String(a.tarih || ''));
-      return String(a.tarih || '').localeCompare(String(b.tarih || ''));
-    });
-
-    return out;
-  },
-
-  renderPlanlananView() {
-    const list = this._planYukle();
-    const filtered = this._planFiltrelenmis(list);
-
-    const buAyKey = (typeof dayjs === 'function')
-      ? dayjs().format('YYYY-MM')
-      : new Date().toISOString().slice(0, 7);
-    const bugunStr = this._safeDateStr();
-
-    const aktifListe = list.filter((p) => !(p.tamamlandi || p.arsivlendi));
-    const arsivListe = list.filter((p) => Boolean(p.tamamlandi || p.arsivlendi));
-
-    const toplam = list.reduce((s, p) => s + this._toNum(p.tutar, 0), 0);
-    const kalan  = aktifListe.reduce((s, p) => s + this._toNum(p.tutar, 0), 0);
-    const buAy   = aktifListe.filter((p) => String(p.tarih || '').startsWith(buAyKey)).reduce((s, p) => s + this._toNum(p.tutar, 0), 0);
-    const arsivToplam = arsivListe.reduce((s, p) => s + this._toNum(p.tutar, 0), 0);
-
-    const kategoriler = ['Tümü', ...Array.from(new Set(list.map((p) => p.kategori || 'Diğer')))];
-    const isArsivGorunumu = this._planFiltreDurum === 'tamamlanan';
-
-    const listeHtml = !filtered.length
-      ? `<div class="empty-state" style="padding:26px 14px;">
-           <i class="fas ${isArsivGorunumu ? 'fa-box-archive' : 'fa-calendar'}" style="font-size:38px;opacity:.35;color:var(--primary);"></i>
-           <p style="margin-top:10px;font-size:13px;">${isArsivGorunumu ? 'Tamamlanan (arşiv) kaydı yok.' : 'Aktif planlanan gider yok.'}</p>
-         </div>`
-      : filtered.map((p) => {
-          const done = Boolean(p.tamamlandi || p.arsivlendi);
-          const gecikmis = !done && p.tarih && p.tarih < bugunStr;
-          return `<div class="task-card-compact ${done ? 'done' : ''}" onclick="App.planDetay('${this._esc(p.id)}')">
-            <div class="tc-check" onclick="event.stopPropagation(); App.planToggle('${this._esc(p.id)}')">
-              ${done ? '<i class="fas fa-check"></i>' : ''}
-            </div>
-            <div style="flex:1;min-width:0;">
-              <div class="tc-title">${this._esc(p.baslik)}</div>
-              <div style="font-size:11px;color:${gecikmis ? '#DC2626' : 'var(--text3)'};margin-top:2px;">
-                ${this._esc(p.kategori || 'Diğer')} · ${this._fmtEvrakTarihi(p.tarih, 'Tarihsiz')}${gecikmis ? ' · Gecikmiş' : done ? ' · Tamamlandı (Arşiv)' : ''}
-              </div>
-            </div>
-            <div class="tc-meta" style="color:var(--primary);font-weight:800;">${this._fmtTL(p.tutar)}</div>
-          </div>`;
-        }).join('');
-
-    const katMap = {};
-    list.forEach((p) => {
-      const k = p.kategori || 'Diğer';
-      katMap[k] = (katMap[k] || 0) + this._toNum(p.tutar, 0);
-    });
-    const katEntries = Object.entries(katMap).sort((a, b) => b[1] - a[1]);
-
-    const kategoriHtml = katEntries.length
-      ? katEntries.map(([k, v]) => {
-          const pct = toplam ? Math.round((v / toplam) * 100) : 0;
-          return `<div style="margin-bottom:10px;">
-            <div class="plan-kategori-bar"><span>${this._esc(k)}</span><span>${this._fmtTL(v)} · %${pct}</span></div>
-            <div class="progress-track"><div class="progress-bar" style="width:${pct}%"></div></div>
-          </div>`;
-        }).join('')
-      : `<div class="empty-state" style="padding:16px;"><p>Kategori verisi yok.</p></div>`;
-
-    return `<div class="page-in">
-      <div class="stat-grid">
-        <div class="stat-card"><div class="card-label">Toplam Planlanan</div><div class="stat-amount blue">${this._fmtTL(toplam)}</div></div>
-        <div class="stat-card"><div class="card-label">Bu Ay (Aktif)</div><div class="stat-amount amber">${this._fmtTL(buAy)}</div></div>
-        <div class="stat-card full"><div class="card-label">Kalan Aktif Gider</div><div class="stat-amount red">${this._fmtTL(kalan)}</div></div>
-      </div>
-
-      <div class="card">
-        <div class="section-header">
-          <div class="section-title"><i class="fas fa-calendar-plus" style="margin-right:6px;color:var(--primary);"></i>Planlanan Giderler (${filtered.length}/${list.length})</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${list.some((x) => x.tamamlandi && !x.arsivlendi) ? `
-              <button type="button" class="btn btn-ghost btn-sm" onclick="App.planArsivleBitenleri()">
-                <i class="fas fa-box-archive"></i> Arşivle
-              </button>` : ''}
-            <button type="button" class="btn btn-primary btn-sm" onclick="App.openPlanEkle()">
-              <i class="fas fa-plus"></i> Ekle
-            </button>
-          </div>
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px;">
-          <input id="planAramaInput" type="search" class="form-control"
-            placeholder="Başlık, kategori veya not ara..."
-            value="${this._esc(this._planArama)}">
-          <select id="planSiralaSelect" class="form-control" style="min-width:130px;">
-            <option value="tarih-asc" ${this._planSirala === 'tarih-asc' ? 'selected' : ''}>Tarih (Yakın)</option>
-            <option value="tarih-desc" ${this._planSirala === 'tarih-desc' ? 'selected' : ''}>Tarih (Uzak)</option>
-            <option value="tutar-desc" ${this._planSirala === 'tutar-desc' ? 'selected' : ''}>Tutar (Yüksek)</option>
-            <option value="tutar-asc" ${this._planSirala === 'tutar-asc' ? 'selected' : ''}>Tutar (Düşük)</option>
-          </select>
-        </div>
-
-        <div class="chip-container mt-8" style="gap:6px;flex-wrap:wrap;">
-          ${[
-            ['aktif', `Aktif (${aktifListe.length})`],
-            ['tamamlanan', `Tamamlanan / Arşiv (${arsivListe.length})`],
-            ['hepsi', `Tümü (${list.length})`]
-          ].map(([key, label]) => `
-            <button type="button" class="chip ${this._planFiltreDurum === key ? 'active' : ''}"
-              onclick="App.setPlanDurum('${key}')">${label}</button>
-          `).join('')}
-        </div>
-
-        ${kategoriler.length > 1 ? `
-          <div class="chip-container mt-6" style="gap:6px;flex-wrap:wrap;">
-            ${kategoriler.map((kat) => `
-              <button type="button" class="chip ${this._planFiltreKategori === kat ? 'active' : ''}"
-                onclick="App.setPlanKategori('${this._esc(kat)}')">${this._esc(kat)}</button>
-            `).join('')}
-          </div>` : ''}
-
-        <div class="mt-10">${listeHtml}</div>
-
-        ${arsivListe.length > 0 && !isArsivGorunumu ? `
-          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:11.5px;color:var(--text3);">
-              <i class="fas fa-box-archive"></i> Tamamlanan (Arşiv): <strong>${arsivListe.length} kayıt</strong> (${this._fmtTL(arsivToplam)})
-            </span>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="App.setPlanDurum('tamamlanan')">
-              Tamamlananları Aç
-            </button>
-          </div>
-        ` : ''}
-      </div>
-
-      <div class="card">
-        <div class="section-header"><div class="section-title">Kategori Dağılımı</div></div>
-        ${kategoriHtml}
-      </div>
-    </div>`;
-  },
-
-  bindPlanlananEvents() {
-    const aramaEl = document.getElementById('planAramaInput');
-    if (aramaEl) {
-      aramaEl.addEventListener('input', (e) => {
-        this._planArama = e.target.value || '';
-        this.renderPlanlanan();
-        const nextInput = document.getElementById('planAramaInput');
-        if (nextInput) {
-          nextInput.focus();
-          const len = nextInput.value.length;
-          nextInput.setSelectionRange(len, len);
-        }
-      });
-    }
-
-    const siralaEl = document.getElementById('planSiralaSelect');
-    if (siralaEl) {
-      siralaEl.addEventListener('change', (e) => {
-        this._planSirala = e.target.value || 'tarih-asc';
-        this.renderPlanlanan();
-      });
-    }
-  },
-
-  setPlanDurum(durum) {
-    this._planFiltreDurum = durum || 'aktif';
-    this.renderPlanlanan();
-  },
-
-  setPlanKategori(kat) {
-    this._planFiltreKategori = kat || 'Tümü';
-    this.renderPlanlanan();
-  },
-
-  async planArsivleBitenleri() {
-    const cur = [...this._planYukle()];
-    let count = 0;
-    const next = cur.map((p) => {
-      if (p.tamamlandi && !p.arsivlendi) {
-        count++;
-        return { ...p, arsivlendi: true, arsivTarihi: this._safeDateStr() };
-      }
-      return p;
-    });
-    if (!count) {
-      this._toast('Arşivlenecek yeni tamamlanmış kayıt yok', 'info');
-      return;
-    }
-    this._planKaydet(next);
-    this._planFiltreDurum = 'tamamlanan';
-    await this._log('plan_arsiv', `${count} tamamlanan gider arşive alındı`);
-    this._toast(`📦 ${count} kayıt Tamamlanan (Arşiv) bölümüne alındı`);
-    this.renderPlanlanan();
-  },
-
-  openPlanEkle(id = null) {
-    if (typeof Swal === 'undefined') return;
-    const list = this._planYukle();
-    const p = id ? list.find((x) => String(x.id) === String(id)) : null;
-
-    Swal.fire({
-      title: p ? 'Planı Düzenle' : 'Yeni Planlanan Gider',
-      html: `
-        <input id="pBaslik" class="swal2-input" placeholder="Başlık (ör. Araç sigortası)" value="${this._esc(p?.baslik || '')}">
-        <input id="pTutar" type="number" inputmode="decimal" step="0.01" class="swal2-input" placeholder="Tahmini tutar ₺" value="${this._esc(p?.tutar || '')}">
-        <input id="pTarih" type="date" class="swal2-input" value="${this._esc(p?.tarih || this._safeDateStr())}">
-        <select id="pKategori" class="swal2-select">
-          ${['Fatura', 'Kredi', 'Araç', 'Kira', 'Market', 'Sağlık', 'Eğitim', 'Diğer'].map((k) =>
-            `<option value="${k}" ${p?.kategori === k ? 'selected' : ''}>${k}</option>`).join('')}
-        </select>
-        <textarea id="pNot" class="swal2-textarea" placeholder="Not (opsiyonel)">${this._esc(p?.not || '')}</textarea>
-      `,
-      showCancelButton: true,
-      confirmButtonText: p ? 'Kaydet' : 'Ekle',
-      cancelButtonText: 'İptal',
-      confirmButtonColor: '#0F2A5C',
-      preConfirm: () => {
-        const baslik = document.getElementById('pBaslik')?.value.trim() || '';
-        const tutar = this._toNum(document.getElementById('pTutar')?.value, 0);
-        if (!baslik) {
-          Swal.showValidationMessage('Başlık gerekli');
-          return false;
-        }
-        if (tutar <= 0) {
-          Swal.showValidationMessage('Geçerli bir tutar girin');
-          return false;
-        }
-        return {
-          baslik,
-          tutar,
-          tarih: this._safeDateStr(document.getElementById('pTarih')?.value),
-          kategori: document.getElementById('pKategori')?.value || 'Diğer',
-          not: (document.getElementById('pNot')?.value || '').trim()
-        };
-      }
-    }).then(async (res) => {
-      if (!res.isConfirmed || !res.value) return;
-      const cur = [...this._planYukle()];
-      if (p) {
-        const idx = cur.findIndex((x) => String(x.id) === String(p.id));
-        if (idx > -1) cur[idx] = { ...cur[idx], ...res.value };
-        await this._log('plan_guncelle', `${res.value.baslik} (${this._fmtTL(res.value.tutar)})`);
-      } else {
-        cur.push({ id: 'plan-' + Date.now(), tamamlandi: false, arsivlendi: false, ...res.value });
-        await this._log('plan_ekle', `${res.value.baslik} (${this._fmtTL(res.value.tutar)})`);
-      }
-      this._planKaydet(cur);
-      this._toast(p ? '✅ Plan güncellendi' : '✅ Plan eklendi');
-      this.renderPlanlanan();
-    });
-  },
-
-  async planToggle(id) {
-    const list = [...this._planYukle()];
-    const p = list.find((x) => String(x.id) === String(id));
-    if (!p) return;
-    const nextDone = !Boolean(p.tamamlandi || p.arsivlendi);
-    p.tamamlandi = nextDone;
-    p.arsivlendi = nextDone;
-    p.arsivTarihi = nextDone ? this._safeDateStr() : null;
-    this._planKaydet(list);
-    await this._log('plan_durum', `${p.baslik} → ${nextDone ? 'Tamamlandı (Arşiv)' : 'Aktif'}`);
-    this._toast(nextDone ? '📦 Tamamlandı ve arşive eklendi' : '⏳ Aktif listeye geri alındı');
-    this.renderPlanlanan();
-  },
-
-  async planGidereDonustur(id) {
-    const list = [...this._planYukle()];
-    const p = list.find((x) => String(x.id) === String(id));
-    if (!p) return;
-
-    const tutar = Math.abs(this._toNum(p.tutar, 0));
-    const hesaplar = (typeof state !== 'undefined' && Array.isArray(state?.hesaplar)) ? state.hesaplar : [];
-    const txList = (typeof state !== 'undefined' && Array.isArray(state?.islemler)) ? state.islemler : [];
-    const hesap = hesaplar[0] || null;
-
-    if (Array.isArray(txList)) {
-      txList.unshift({
-        id: 'islem-' + Date.now(),
-        tur: 'gider',
-        baslik: p.baslik,
-        tutar: -tutar,
-        tarih: this._safeDateStr(p.tarih),
-        kategori: p.kategori || 'Diğer',
-        hesapId: hesap?.id || null,
-        aciklama: p.not ? `[Planlanan] ${p.not}` : '[Planlanan Gider]'
-      });
-    }
-    if (hesap) {
-      hesap.bakiye = this._toNum(hesap.bakiye, 0) - tutar;
-    }
-
-    p.tamamlandi = true;
-    p.arsivlendi = true;
-    p.arsivTarihi = this._safeDateStr();
-    this._planKaydet(list);
-
-    await this._persistKeys(['islemler', 'hesaplar']);
-    await this._log('plan_gider', `${p.baslik} (${this._fmtTL(tutar)}) işlemlere aktarıldı`);
-    this._toast('✅ Planlanan gider işlemlere aktarıldı ve arşivlendi');
-    if (typeof this.loadPage === 'function') this.loadPage('islemler');
-    else this.renderPlanlanan();
-  },
-
-  planDetay(id) {
-    if (typeof Swal === 'undefined') return;
-    const list = this._planYukle();
-    const p = list.find((x) => String(x.id) === String(id));
-    if (!p) return;
-    const done = Boolean(p.tamamlandi || p.arsivlendi);
-
-    Swal.fire({
-      title: this._esc(p.baslik),
-      customClass: { popup: 'detail-popup' },
-      html: `
-        <div class="detail-row"><span class="dl">Tutar</span><span class="dv">${this._fmtTL(p.tutar)}</span></div>
-        <div class="detail-row"><span class="dl">Tarih</span><span class="dv">${this._esc(this._fmtEvrakTarihi(p.tarih, 'Tarihsiz'))}</span></div>
-        <div class="detail-row"><span class="dl">Kategori</span><span class="dv">${this._esc(p.kategori || '—')}</span></div>
-        <div class="detail-row"><span class="dl">Durum</span><span class="dv">${done ? '📦 Tamamlandı (Arşiv)' : '⏳ Aktif'}</span></div>
-        ${p.not ? `<div class="detail-row"><span class="dl">Not</span><span class="dv">${this._esc(p.not)}</span></div>` : ''}
-      `,
-      showCancelButton: true,
-      showDenyButton: true,
-      confirmButtonText: done ? 'Aktife Al' : 'Düzenle',
-      denyButtonText: 'Sil',
-      cancelButtonText: 'Kapat',
-      confirmButtonColor: '#0F2A5C',
-      denyButtonColor: '#B91C1C',
-      footer: !done
-        ? `<button type="button" class="btn btn-success btn-sm" id="swalGidereAktarBtn"><i class="fas fa-arrow-right-to-bracket"></i> Gerçekleşen Gidere Aktar</button>`
-        : ''
-    }).then(async (res) => {
-      if (res.isConfirmed) {
-        if (done) await this.planToggle(id);
-        else this.openPlanEkle(id);
-      } else if (res.isDenied) {
-        const cur = this._planYukle().filter((x) => String(x.id) !== String(id));
-        this._planKaydet(cur);
-        await this._log('plan_sil', p.baslik);
-        this._toast('🗑️ Plan silindi', 'info');
-        this.renderPlanlanan();
-      }
-    });
-
-    setTimeout(() => {
-      const btn = document.getElementById('swalGidereAktarBtn');
-      if (btn) {
-        btn.addEventListener('click', () => {
-          Swal.close();
-          this.planGidereDonustur(id);
-        });
-      }
-    }, 30);
-  },
-
-  /* ═══════════════════════════════════════════════════════════════
-     3. HESAPLAR ARASI TRANSFER
+     2. HESAPLAR ARASI TRANSFER
      ═══════════════════════════════════════════════════════════════ */
   openTransferModal() {
     if (typeof Swal === 'undefined') return;
@@ -9580,7 +9197,6 @@ const App = {
       await this.renderDashboard();
     }
   },
-
 
   
 
