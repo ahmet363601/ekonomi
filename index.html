@@ -2610,44 +2610,7 @@ input[type="month"].form-input,
   font-weight: 800;
 }
 
-/* --- PAGINATION --- */
-.fuel-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 14px 0 6px;
-  border-top: 1px solid var(--border);
-  margin-top: 12px;
-}
-.fuel-pg-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: 1.5px solid var(--border);
-  background: var(--surface);
-  color: var(--text2);
-  font-size: 12px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all .18s ease;
-  position: relative;
-  -webkit-tap-highlight-color: transparent;
-}
-.fuel-pg-btn::before {
-  content: '';
-  position: absolute;
-  inset: -6px;
-}
-.fuel-pg-btn:hover:not(:disabled) {
-  border-color: #F59E0B;
-  color: #B45309;
-  background: linear-gradient(135deg, rgba(245,158,11,.10), rgba(245,158,11,.05));
-}
-.fuel-pg-btn:active:not(:disabled) { transform: scale(.92); }
-.fuel-pg-btn:disabled { opacity: .3; cursor: not-allowed; }
+
 .fuel-pg-info {
   font-size: 12px;
   font-weight: 700;
