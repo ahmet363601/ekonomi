@@ -23025,10 +23025,75 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
 
 })();
 </script>
+
 <!-- ═══════════════════════════════════════════════════════════════
-     PANEL TAŞIMA — Akaryakıt Analizi Arşiv'den Araçlar'a
-     Yakıt Özeti kaldırıldı · Yeni modern panel aktif
+     PANEL TAŞIMA v2 — renderAraclar override (kesin çözüm)
+     renderAraclar async olduğu için setInterval ile 3 sn kontrol
      ═══════════════════════════════════════════════════════════════ -->
+<script>
+(function setupAraclarOverrideV2() {
+  'use strict';
+
+  if (typeof App === 'undefined' || typeof Calc === 'undefined') {
+    setTimeout(setupAraclarOverrideV2, 100);
+    return;
+  }
+
+  // Zaten override edildi mi?
+  if (App.renderAraclar && App.renderAraclar._fuelPanelV2) {
+    console.log('[Panel Taşıma v2] Zaten aktif');
+    return;
+  }
+
+  console.log('%c🔄 renderAraclar override v2 başlıyor', 'font-size:13px;font-weight:bold;color:#0F2A5C');
+
+  const _origRenderAraclar = App.renderAraclar;
+
+  App.renderAraclar = async function() {
+    // Önce orijinal render'ı çalıştır
+    await _origRenderAraclar.call(this);
+
+    // Sonra 3 saniye boyunca kartı eklemeye çalış
+    let attempts = 0;
+    const interval = setInterval(() => {
+      attempts++;
+      const view = document.getElementById('view');
+      if (!view) return;
+
+      // Spinner hâlâ dönüyorsa bekle (gerçek içerik yüklenmedi)
+      if (view.querySelector('.spinner-wrap')) {
+        if (attempts > 30) clearInterval(interval);
+        return;
+      }
+
+      // Spinner gitti → içerik yüklendi → kartı ekle
+      let card = document.getElementById('fuelAnalysisCard');
+      if (!card) {
+        card = document.createElement('div');
+        card.id = 'fuelAnalysisCard';
+        view.appendChild(card);
+        console.log('[Panel Taşıma v2] fuelAnalysisCard eklendi');
+      }
+
+      // Render et
+      try {
+        App.renderFuelAnalysis();
+        console.log('[Panel Taşıma v2] Akaryakıt Analizi render edildi');
+      } catch (e) {
+        console.warn('[Panel Taşıma v2] render hatası:', e);
+      }
+
+      clearInterval(interval);
+    }, 100);
+
+    // Max 3 saniye dene
+    setTimeout(() => clearInterval(interval), 3200);
+  };
+
+  App.renderAraclar._fuelPanelV2 = true;
+  console.log('%c✅ renderAraclar override v2 aktif', 'color:#047857;font-weight:bold');
+})();
+</script>
 <script>
 (function setupFuelPanelMigration() {
   'use strict';
