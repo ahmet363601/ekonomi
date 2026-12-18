@@ -15099,6 +15099,16 @@ async showBakimGecmisi(vehicleId) {
             </div>
             <i class="fas fa-chevron-right settings-row-chevron"></i>
           </button>
+          <button class="settings-row-button" onclick="openPasswordChangeModal()">
+          <div class="settings-row-icon settings-icon-primary">
+            <i class="fas fa-key"></i>
+          </div>
+          <div class="settings-row-body">
+            <div class="settings-row-label">Şifre Değiştir</div>
+            <div class="settings-row-sub">Giriş şifresini güncelle</div>
+          </div>
+          <div class="settings-row-chevron"><i class="fas fa-chevron-right"></i></div>
+        </button>
         </div>
       </div>
 
@@ -20470,23 +20480,34 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
 
   console.log('[EBHA_Suite] v4.0 hazır — Accounts + TxBridge + FullData aktif');
 })();
-</script>
+
+
 
 <!-- ═══════════════════════════════════════════════════════════════
-     🔐 ŞİFRE KİLİT MANTIĞI
-     Şifre: 0302
+     🔐 ŞİFRE KİLİT MANTIĞI — v2 (Rate Limiting + Dinamik PIN)
+     Varsayılan şifre: 0302 · Ayarlar'dan değiştirilebilir
      ═══════════════════════════════════════════════════════════════ -->
 <script>
 (function() {
   'use strict';
 
   // ⚙️ AYARLAR
-  const CORRECT_PIN   = '0302';
+  const DEFAULT_PIN   = '0302';
+  const PIN_KEY       = 'ebha_pin_v1';           // Şifre burada saklanır
+  const LOCKOUT_KEY   = 'ebha_lockout_until_v1'; // Kilit bitiş zamanı
+  const ATTEMPTS_KEY  = 'ebha_attempts_v1';      // Deneme sayısı
   const STORAGE_KEY   = 'ebha_unlocked_v1';
-  const REMEMBER_MODE = 'session'; // 'session' = pencere kapanınca sorar | 'local' = kalıcı hatırla
+  const REMEMBER_MODE = 'session';
+  const MAX_ATTEMPTS  = 5;
+  const LOCKOUT_MS    = 30 * 1000; // 30 saniye
 
   const lockScreen = document.getElementById('lock-screen');
   if (!lockScreen) return;
+
+  // ─── Dinamik PIN oku (localStorage'dan) ───
+  function getCorrectPin() {
+    return localStorage.getItem(PIN_KEY) || DEFAULT_PIN;
+  }
 
   // ─── Daha önce açıldıysa direkt geç ───
   const store = REMEMBER_MODE === 'local' ? localStorage : sessionStorage;
@@ -20501,17 +20522,14 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   const dots       = pinDisplay.querySelectorAll('.pin-dot');
   let currentPin   = '';
 
-  // Sayfa kaydırmayı kilitle
   document.body.style.overflow = 'hidden';
 
-  // ─── Noktaları güncelle ───
   function updateDisplay() {
     dots.forEach(function(dot, i) {
       dot.classList.toggle('filled', i < currentPin.length);
     });
   }
 
-  // ─── Hata göster ───
   function showError(msg) {
     errorEl.textContent = msg;
     errorEl.classList.add('visible');
@@ -20520,28 +20538,99 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     setTimeout(function() { errorEl.classList.remove('visible'); }, 2200);
   }
 
-  // ─── Şifreyi kontrol et ───
+  // ═══ RATE LIMITING ═══
+  function getLockoutRemaining() {
+    const until = parseInt(localStorage.getItem(LOCKOUT_KEY) || '0', 10);
+    const now = Date.now();
+    return until > now ? until - now : 0;
+  }
+
+  function recordFailedAttempt() {
+    const attempts = parseInt(localStorage.getItem(ATTEMPTS_KEY) || '0', 10) + 1;
+    localStorage.setItem(ATTEMPTS_KEY, String(attempts));
+
+    if (attempts >= MAX_ATTEMPTS) {
+      const until = Date.now() + LOCKOUT_MS;
+      localStorage.setItem(LOCKOUT_KEY, String(until));
+      localStorage.setItem(ATTEMPTS_KEY, '0');
+      return true;
+    }
+    return false;
+  }
+
+  function resetAttempts() {
+    localStorage.setItem(ATTEMPTS_KEY, '0');
+    localStorage.removeItem(LOCKOUT_KEY);
+  }
+
+  let lockoutInterval = null;
+  function startLockoutUI() {
+    if (lockoutInterval) return;
+    const keypadButtons = keypad.querySelectorAll('.lock-key');
+
+    function updateLockoutUI() {
+      const remaining = getLockoutRemaining();
+      if (remaining <= 0) {
+        clearInterval(lockoutInterval);
+        lockoutInterval = null;
+        keypadButtons.forEach(function(b) { b.disabled = false; });
+        keypad.style.opacity = '1';
+        errorEl.classList.remove('visible');
+        localStorage.removeItem(LOCKOUT_KEY);
+        return;
+      }
+      const sec = Math.ceil(remaining / 1000);
+      errorEl.textContent = 'Çok fazla yanlış deneme. ' + sec + ' sn bekleyin.';
+      errorEl.classList.add('visible');
+      keypad.style.opacity = '0.5';
+      keypadButtons.forEach(function(b) { b.disabled = true; });
+    }
+
+    updateLockoutUI();
+    lockoutInterval = setInterval(updateLockoutUI, 500);
+  }
+
+  if (getLockoutRemaining() > 0) {
+    startLockoutUI();
+  }
+
+  // ═══ ŞİFRE KONTROLÜ ═══
   function checkPin() {
-    if (currentPin === CORRECT_PIN) {
+    const lockoutRemaining = getLockoutRemaining();
+    if (lockoutRemaining > 0) {
+      showError('Lütfen ' + Math.ceil(lockoutRemaining / 1000) + ' sn bekleyin.');
+      currentPin = '';
+      updateDisplay();
+      return;
+    }
+
+    if (currentPin === getCorrectPin()) {
+      resetAttempts();
       store.setItem(STORAGE_KEY, '1');
       lockScreen.classList.add('unlocking');
-      // Kısa bir bekleme + kapanış
       setTimeout(function() {
         lockScreen.remove();
         document.body.style.overflow = '';
-        // 🔓 Kilit açıldı event'i (opsiyonel kullanım için)
         document.dispatchEvent(new CustomEvent('app:unlocked'));
       }, 420);
     } else {
-      showError('Hatalı şifre. Tekrar deneyin.');
+      const lockedOut = recordFailedAttempt();
+      if (lockedOut) {
+        showError('Çok fazla yanlış deneme! 30 sn bekleyin.');
+        startLockoutUI();
+      } else {
+        const attempts = parseInt(localStorage.getItem(ATTEMPTS_KEY) || '0', 10);
+        const remaining = MAX_ATTEMPTS - attempts;
+        showError('Hatalı şifre. Kalan hak: ' + remaining);
+      }
       currentPin = '';
       updateDisplay();
     }
   }
 
-  // ─── Rakam basma ───
   function pushDigit(d) {
     if (currentPin.length >= 4) return;
+    if (getLockoutRemaining() > 0) return;
     currentPin += d;
     updateDisplay();
     if (currentPin.length === 4) {
@@ -20549,14 +20638,12 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     }
   }
 
-  // ─── Silme ───
   function popDigit() {
     if (currentPin.length === 0) return;
     currentPin = currentPin.slice(0, -1);
     updateDisplay();
   }
 
-  // ─── Keypad tıklama ───
   keypad.addEventListener('click', function(e) {
     const btn = e.target.closest('.lock-key');
     if (!btn) return;
@@ -20566,19 +20653,112 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     else pushDigit(key);
   });
 
-  // ─── Fiziksel klavye desteği (masaüstü) ───
   document.addEventListener('keydown', function(e) {
     if (!document.getElementById('lock-screen')) return;
-    if (e.key >= '0' && e.key <= '9') {
-      pushDigit(e.key);
-    } else if (e.key === 'Backspace') {
-      popDigit();
-    } else if (e.key === 'Enter' && currentPin.length === 4) {
-      checkPin();
-    }
+    if (getLockoutRemaining() > 0) return;
+    if (e.key >= '0' && e.key <= '9') pushDigit(e.key);
+    else if (e.key === 'Backspace') popDigit();
+    else if (e.key === 'Enter' && currentPin.length === 4) checkPin();
   });
 
 })();
 </script>
+<!-- ═══════════════════════════════════════════════════════════════
+     🔑 ŞİFRE DEĞİŞTİRME MODALI
+     Ayarlar'dan openPasswordChangeModal() ile açılır
+     ═══════════════════════════════════════════════════════════════ -->
+<script>
+(function() {
+  'use strict';
+
+  const DEFAULT_PIN = '0302';
+  const PIN_KEY     = 'ebha_pin_v1';
+
+  window.openPasswordChangeModal = function() {
+    const currentPin = localStorage.getItem(PIN_KEY) || DEFAULT_PIN;
+
+    Swal.fire({
+      title: '🔑 Şifre Değiştir',
+      html: '\
+        <div style="text-align:left;padding:4px 0;">\
+          <div style="margin-bottom:14px;">\
+            <label style="display:block;font-size:12px;font-weight:700;color:#3D4A5C;margin-bottom:6px;">Mevcut Şifre</label>\
+            <input id="swal-current-pin" type="password" inputmode="numeric" maxlength="4" class="swal2-input" style="margin:0;width:100%;font-size:18px;text-align:center;letter-spacing:8px;" placeholder="••••" />\
+          </div>\
+          <div style="margin-bottom:14px;">\
+            <label style="display:block;font-size:12px;font-weight:700;color:#3D4A5C;margin-bottom:6px;">Yeni Şifre (4 hane)</label>\
+            <input id="swal-new-pin" type="password" inputmode="numeric" maxlength="4" class="swal2-input" style="margin:0;width:100%;font-size:18px;text-align:center;letter-spacing:8px;" placeholder="••••" />\
+          </div>\
+          <div>\
+            <label style="display:block;font-size:12px;font-weight:700;color:#3D4A5C;margin-bottom:6px;">Yeni Şifre (Tekrar)</label>\
+            <input id="swal-new-pin2" type="password" inputmode="numeric" maxlength="4" class="swal2-input" style="margin:0;width:100%;font-size:18px;text-align:center;letter-spacing:8px;" placeholder="••••" />\
+          </div>\
+          <div style="margin-top:14px;padding:10px 12px;background:#FEF3C7;border-radius:10px;border:1px solid #FCD34D;font-size:11.5px;color:#92400E;line-height:1.5;">\
+            <i class="fas fa-info-circle" style="margin-right:4px;"></i>\
+            Şifre 4 haneli olmalı. Değişiklik sonrası bir sonraki girişte yeni şifre kullanılır.\
+          </div>\
+        </div>',
+      showCancelButton: true,
+      confirmButtonText: '<i class="fas fa-check"></i> Kaydet',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C',
+      cancelButtonColor: '#6B7280',
+      reverseButtons: true,
+      focusConfirm: false,
+      didOpen: function() {
+        ['swal-current-pin', 'swal-new-pin', 'swal-new-pin2'].forEach(function(id) {
+          const inp = document.getElementById(id);
+          if (!inp) return;
+          inp.addEventListener('input', function(e) {
+            e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+          });
+        });
+      },
+      preConfirm: function() {
+        const cur = (document.getElementById('swal-current-pin')?.value || '').trim();
+        const np  = (document.getElementById('swal-new-pin')?.value || '').trim();
+        const np2 = (document.getElementById('swal-new-pin2')?.value || '').trim();
+
+        if (!/^\d{4}$/.test(cur)) {
+          Swal.showValidationMessage('Mevcut şifre 4 haneli olmalı');
+          return false;
+        }
+        if (cur !== currentPin) {
+          Swal.showValidationMessage('Mevcut şifre hatalı');
+          return false;
+        }
+        if (!/^\d{4}$/.test(np)) {
+          Swal.showValidationMessage('Yeni şifre 4 haneli olmalı');
+          return false;
+        }
+        if (np !== np2) {
+          Swal.showValidationMessage('Yeni şifreler eşleşmiyor');
+          return false;
+        }
+        if (np === cur) {
+          Swal.showValidationMessage('Yeni şifre mevcut şifreyle aynı olamaz');
+          return false;
+        }
+        return { newPin: np };
+      }
+    }).then(function(result) {
+      if (result.isConfirmed && result.value) {
+        localStorage.setItem(PIN_KEY, result.value.newPin);
+        localStorage.removeItem('ebha_attempts_v1');
+        localStorage.removeItem('ebha_lockout_until_v1');
+        Swal.fire({
+          icon: 'success',
+          title: 'Şifre Değiştirildi',
+          text: 'Yeni şifreniz kaydedildi. Bir sonraki girişte bu şifreyi kullanın.',
+          confirmButtonColor: '#047857',
+          confirmButtonText: 'Tamam'
+        });
+      }
+    });
+  };
+
+})();
+</script>
+
 </body>
 </html>
