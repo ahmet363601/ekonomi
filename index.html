@@ -24398,6 +24398,100 @@ App.toggleFuelMode = async function(targetMode) {
     }
   };
   console.log('  ✓ exportFuelPDF override aktif (detaylı)');
+  // ═══════════════════════════════════════════════════════════════
+  // FUEL JSON EXPORT / IMPORT (ebha_fuel_lpg_records + mode + transitions)
+  // ═══════════════════════════════════════════════════════════════
+  const _getFuelStorageSnapshot = () => {
+    const storage = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k === 'fuel_mode' || k === 'fuel_transitions' || /^ebha_fuel_/i.test(k)) {
+        storage[k] = localStorage.getItem(k);
+      }
+    }
+    return storage;
+  };
+
+  App.exportFuelStatsJSON = function() {
+    try {
+      const storage = _getFuelStorageSnapshot();
+      const payload = {
+        app: 'EBHA Mani',
+        module: 'fuel_v4',
+        exportedAt: new Date().toISOString(),
+        mode: this._fuelCurrentMode || localStorage.getItem('fuel_mode') || 'lpg',
+        transitions: Array.isArray(this._fuelTransitions)
+          ? this._fuelTransitions
+          : JSON.parse(localStorage.getItem('fuel_transitions') || '[]'),
+        storage
+      };
+
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      a.href = url;
+      a.download = `ebhamani_fuel_${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      if (typeof showToast === 'function') showToast('✅ Akaryakıt JSON yedeği indirildi');
+    } catch (err) {
+      console.error('[FuelJSON Export]', err);
+      if (typeof Swal !== 'undefined') {
+        Swal.fire({ icon: 'error', title: 'JSON Dışa Aktarma Hatası', text: err.message || 'Yedek oluşturulamadı' });
+      }
+    }
+  };
+
+  App.importFuelStatsJSON = async function(file) {
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data || typeof data !== 'object') throw new Error('Geçersiz JSON dosyası');
+
+      let restored = 0;
+      if (data.storage && typeof data.storage === 'object') {
+        for (const [k, v] of Object.entries(data.storage)) {
+          if ((k === 'fuel_mode' || k === 'fuel_transitions' || /^ebha_fuel_/i.test(k)) && typeof v === 'string') {
+            localStorage.setItem(k, v);
+            restored++;
+          }
+        }
+      }
+
+      if (Array.isArray(data.transitions)) {
+        this._fuelTransitions = data.transitions;
+        localStorage.setItem('fuel_transitions', JSON.stringify(data.transitions));
+      } else {
+        const tRaw = localStorage.getItem('fuel_transitions');
+        this._fuelTransitions = tRaw ? JSON.parse(tRaw) : [];
+      }
+
+      if (typeof data.mode === 'string' && data.mode) {
+        this._fuelCurrentMode = data.mode;
+        localStorage.setItem('fuel_mode', data.mode);
+      } else {
+        this._fuelCurrentMode = localStorage.getItem('fuel_mode') || 'lpg';
+      }
+
+      if (restored === 0 && !Array.isArray(data.transitions)) {
+        throw new Error('JSON içinde akaryakıt verisi bulunamadı');
+      }
+
+      this._fuelHistoryPage = 1;
+      if (typeof this.renderFuelAnalysis === 'function') this.renderFuelAnalysis();
+      if (typeof showToast === 'function') showToast('✅ Akaryakıt JSON yedeği yüklendi');
+    } catch (err) {
+      console.error('[FuelJSON Import]', err);
+      if (typeof Swal !== 'undefined') {
+        Swal.fire({ icon: 'error', title: 'JSON İçe Aktarma Hatası', text: err.message || 'Dosya yüklenemedi' });
+      }
+    }
+  };
   App._fuelPanelV4Complete = true;
   console.log('%c✅ Fuel Panel v4 KOMPLE aktif — CSS + render + toggle + pagination + loadPage', 'color:#047857;font-weight:bold');
 
