@@ -12928,745 +12928,924 @@ if (stats.count === 0) {
     this._fillKarsilastirmaSelects();
     this.renderFuelAnalysis();
   },
-  /* ⛽ Akaryakıt PDF Rapor */
-  async exportFuelPDF() {
+
+
+
+
+async exportFuelPDF() {
     if (typeof window.jspdf === 'undefined') {
       showToast('❌ PDF motoru yüklenemedi');
       return;
     }
 
     const stats = Calc.fuelStats();
-    if (stats.count === 0) { showToast('ℹ️ Kayıt yok'); return; }
+    if (stats.count === 0) {
+      showToast('ℹ️ Akaryakıt kaydı yok');
+      return;
+    }
 
-    Swal.fire({ title: '📄 PDF hazırlanıyor…', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    Swal.fire({
+      title: '📄 PDF Hazırlanıyor',
+      html: 'Kapsamlı akaryakıt analiz raporu oluşturuluyor<br><small style="color:#7B8A9E;">İstatistikler + grafikler + kronolojik geçmiş</small>',
+      allowOutsideClick: false,
+      didOpen: () => Swal.showLoading()
+    });
 
     try {
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF('p', 'mm', 'a4');
       const W = doc.internal.pageSize.getWidth();
       const H = doc.internal.pageSize.getHeight();
-      const M = 15;
+      const M = 14;
 
       const hasUni = await _loadPdfFonts(doc);
       const FONT = hasUni ? 'Roboto' : 'helvetica';
 
-      const l = stats.lpg;
-      const b = stats.benzin;
+      // ═══ RENKLER ═══
+      const NAVY = [15, 42, 92];
+      const EMERALD = [4, 120, 87];
+      const RED = [185, 28, 28];
+      const AMBER = [146, 64, 14];
+      const BLUE = [3, 105, 161];
+      const PURPLE = [124, 58, 237];
+      const GRAY = [123, 138, 158];
+      const DARK = [11, 21, 39];
+      const LIGHT = [247, 248, 250];
+      const BORDER = [221, 227, 236];
+      const CYAN = [8, 145, 178];
 
-      /* KAPAK — LPG cyan */
-      doc.setFillColor(8, 145, 178);
-      doc.rect(0, 0, W, 42, 'F');
-      doc.setFillColor(14, 116, 144);
-      doc.rect(0, 20, W, 22, 'F');
+      // ═══ VERİ ═══
+      const l = stats.lpg || {};
+      const b = stats.benzin || {};
+      const allItems = stats.items || [];
 
+      // Kronolojik (en eski → en yeni)
+      const chronological = [...allItems].sort((a, c) => (a.tarih || '').localeCompare(c.tarih || ''));
+
+      // Global KM
+      const kms = allItems.map(i => Number(i._km) || 0).filter(k => k > 0);
+      const currentKm = kms.length > 0 ? Math.max(...kms) : 0;
+      const firstKm = kms.length > 0 ? Math.min(...kms) : 0;
+      const totalKm = l.totalKm || (currentKm > 0 && firstKm > 0 ? currentKm - firstKm : 0);
+
+      // İstatistik yardımcıları
+      const mean = (arr) => arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 0;
+      const median = (arr) => {
+        if (!arr.length) return 0;
+        const s = [...arr].sort((a, c) => a - c);
+        const m = Math.floor(s.length / 2);
+        return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+      };
+      const stdDev = (arr) => {
+        if (arr.length < 2) return 0;
+        const m = mean(arr);
+        return Math.sqrt(arr.reduce((s, v) => s + Math.pow(v - m, 2), 0) / (arr.length - 1));
+      };
+      const percentile = (arr, p) => {
+        if (!arr.length) return 0;
+        const s = [...arr].sort((a, c) => a - c);
+        return s[Math.min(Math.floor(s.length * p / 100), s.length - 1)];
+      };
+
+      // LPG L/100 değerleri
+      const lpgL100Values = chronological.filter(i => i._lpgL100 > 0).map(i => i._lpgL100);
+      const lpgMean = mean(lpgL100Values);
+      const lpgMedian = median(lpgL100Values);
+      const lpgStd = stdDev(lpgL100Values);
+      const lpgCv = lpgMean > 0 ? (lpgStd / lpgMean) * 100 : 0;
+      const lpgMin = lpgL100Values.length ? Math.min(...lpgL100Values) : 0;
+      const lpgMax = lpgL100Values.length ? Math.max(...lpgL100Values) : 0;
+      const lpgP25 = percentile(lpgL100Values, 25);
+      const lpgP75 = percentile(lpgL100Values, 75);
+      const lpgP90 = percentile(lpgL100Values, 90);
+
+      // Maliyet
+      const totalCost = (l.totalTL || 0) + (b.totalTL || 0);
+      const costPerKm = totalKm > 0 ? totalCost / totalKm : 0;
+      const benzinAvgPrice = b.avgFiyat || (l.avgFiyat || 0) * 1.4 || 45;
+
+      // Tasarruf
+      const hypotheticalBenzin = (l.avgL100 || 0) > 0 && totalKm > 0 ? (l.avgL100 * totalKm / 100) : 0;
+      const hypotheticalBenzinCost = hypotheticalBenzin * benzinAvgPrice;
+      const savings = hypotheticalBenzinCost - totalCost;
+      const savingsPercent = hypotheticalBenzinCost > 0 ? (savings / hypotheticalBenzinCost) * 100 : 0;
+
+      // Sıralı sistem
+      const coldStarts = l.count || 0;
+      const warmUpTotal = coldStarts * 0.3;
+      const trackedBenzin = b.totalLitre || 0;
+      const extraBenzin = Math.max(0, trackedBenzin - warmUpTotal);
+      const warmUpCost = warmUpTotal * benzinAvgPrice;
+      const coverageRatio = warmUpTotal > 0 ? trackedBenzin / warmUpTotal : 0;
+
+      // Verimlilik skoru
+      let lpgScore = 0;
+      if ((l.avgL100 || 0) > 0) {
+        if (l.avgL100 <= 11) lpgScore = 100;
+        else if (l.avgL100 <= 12) lpgScore = 85;
+        else if (l.avgL100 <= 13) lpgScore = 70;
+        else if (l.avgL100 <= 14) lpgScore = 55;
+        else if (l.avgL100 <= 16) lpgScore = 40;
+        else lpgScore = 25;
+      }
+
+      // Tarih
+      const now = new Date();
+      const dateStr = now.toLocaleDateString('tr-TR', { day: '2-digit', month: 'long', year: 'numeric' });
+      const timeStr = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      const raporNo = `EBHA-FUEL-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}`;
+
+      // ═══ YARDIMCILAR ═══
+      let pageNum = 1;
+
+      const drawHeader = (pageTitle) => {
+        doc.setFillColor(NAVY[0], NAVY[1], NAVY[2]);
+        doc.rect(0, 0, W, 16, 'F');
+        doc.setFillColor(255, 255, 255);
+        doc.circle(M + 4, 8, 4.5, 'F');
+        doc.setTextColor(NAVY[0], NAVY[1], NAVY[2]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(8);
+        _txt(doc, 'E', M + 4, 9.5, { align: 'center' }, hasUni);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(10);
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, 'EBHA MANİ · AKARYAKIT ANALİZ RAPORU', M + 11, 10, null, hasUni);
+        if (pageTitle) {
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(180, 200, 230);
+          _txt(doc, pageTitle, W - M, 10, { align: 'right' }, hasUni);
+        }
+      };
+
+      const drawFooter = () => {
+        const y = H - 8;
+        doc.setDrawColor(BORDER[0], BORDER[1], BORDER[2]);
+        doc.setLineWidth(0.15);
+        doc.line(M, y - 2, W - M, y - 2);
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+        _txt(doc, `EBHA Mani · Akaryakıt Analizi · ${raporNo}`, M, y, null, hasUni);
+        _txt(doc, `Sayfa ${pageNum}`, W - M, y, { align: 'right' }, hasUni);
+      };
+
+      const sectionTitle = (title, y, color) => {
+        const c = color || NAVY;
+        doc.setFillColor(c[0], c[1], c[2]);
+        doc.rect(M, y - 4, 2.5, 7, 'F');
+        doc.setTextColor(c[0], c[1], c[2]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(11);
+        _txt(doc, title, M + 5, y, null, hasUni);
+        return y + 7;
+      };
+
+      const kpiBox = (x, y, w, h, label, value, subtext, color) => {
+        _roundRect(doc, x, y, w, h, 2, LIGHT, BORDER);
+        doc.setFillColor(color[0], color[1], color[2]);
+        doc.rect(x, y, 2, h, 'F');
+        doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(6.5);
+        _txt(doc, label.toUpperCase(), x + 5, y + 5, null, hasUni);
+        doc.setTextColor(color[0], color[1], color[2]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(12);
+        _txt(doc, value, x + 5, y + 13, null, hasUni);
+        if (subtext) {
+          doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(6.5);
+          _txt(doc, subtext, x + 5, y + h - 3, null, hasUni);
+        }
+      };
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 1 — KAPAK + EXECUTIVE SUMMARY
+      // ═══════════════════════════════════════════════════════════════
+      doc.setFillColor(NAVY[0], NAVY[1], NAVY[2]);
+      doc.rect(0, 0, W, 65, 'F');
+      doc.setFillColor(30, 64, 175);
+      doc.rect(0, 45, W, 20, 'F');
+      doc.setFillColor(59, 130, 246);
+      doc.circle(W - 25, 15, 35, 'F');
+      doc.setFillColor(NAVY[0], NAVY[1], NAVY[2]);
+      doc.circle(W - 25, 15, 27, 'F');
+      doc.setFillColor(EMERALD[0], EMERALD[1], EMERALD[2]);
+      doc.circle(W - 25, 15, 14, 'F');
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(18);
+      doc.setTextColor(255, 255, 255);
+      _txt(doc, 'E', W - 25, 19, { align: 'center' }, hasUni);
       doc.setFont(FONT, 'bold');
       doc.setFontSize(22);
       doc.setTextColor(255, 255, 255);
-      _txt(doc, 'AKARYAKIT RAPORU', M, 16, null, hasUni);
-
+      _txt(doc, 'AKARYAKIT', M, 22, null, hasUni);
+      _txt(doc, 'ANALİZ RAPORU', M, 32, null, hasUni);
       doc.setFont(FONT, 'normal');
-      doc.setFontSize(11);
-      doc.setTextColor(207, 250, 254);
-      _txt(doc, 'LPG Odaklı Tüketim & İstatistik Analizi', M, 26, null, hasUni);
+      doc.setFontSize(10);
+      doc.setTextColor(219, 234, 254);
+      _txt(doc, 'Detaylı Tüketim ve Maliyet Analizi', M, 40, null, hasUni);
+      doc.setFontSize(8);
+      doc.setTextColor(180, 200, 230);
+      _txt(doc, `Rapor Tarihi: ${dateStr} · ${timeStr}`, M, 50, null, hasUni);
+      _txt(doc, `Rapor No: ${raporNo}`, M, 56, null, hasUni);
 
-      doc.setFontSize(9);
-      doc.setTextColor(207, 250, 254);
-      _txt(doc, dayjs().format('DD MMMM YYYY · HH:mm'), W - M, 34, { align: 'right' }, hasUni);
+      let y = 75;
 
-      let y = 52;
+      // Executive Summary
+      _roundRect(doc, M, y, W - 2 * M, 32, 3, LIGHT, BORDER);
+      doc.setFillColor(BLUE[0], BLUE[1], BLUE[2]);
+      doc.rect(M, y, 3, 32, 'F');
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(NAVY[0], NAVY[1], NAVY[2]);
+      _txt(doc, 'GENEL ÖZET', M + 8, y + 7, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+      _txt(doc, `${stats.count} dolum · ${l.count || 0} LPG · ${b.count || 0} Benzin · ${totalKm.toLocaleString('tr-TR')} km yol`, M + 8, y + 14, null, hasUni);
+      _txt(doc, `Toplam maliyet: ${Calc.fmt(totalCost)} · Tasarruf: ${savings > 0 ? '+' : ''}${Calc.fmt(savings)} (%${savingsPercent.toFixed(0)})`, M + 8, y + 20, null, hasUni);
+      _txt(doc, `Güncel KM: ${currentKm.toLocaleString('tr-TR')} · İlk KM: ${firstKm.toLocaleString('tr-TR')} · Verimlilik: ${lpgScore}/100`, M + 8, y + 26, null, hasUni);
+      y += 38;
 
-      /* ÜST ÖZET — 4 kart */
-      const cw = (W - 2 * M - 9) / 4;
-      _kart(doc, M,               y, cw, 22, { label: 'Toplam Dolum', value: String(stats.count),                        accent: [8,145,178] }, hasUni, FONT);
-      _kart(doc, M + cw + 3,      y, cw, 22, { label: 'LPG Litre',    value: l.totalLitre.toFixed(2) + ' L',             accent: [8,145,178] }, hasUni, FONT);
-      _kart(doc, M + (cw+3)*2,    y, cw, 22, { label: 'LPG Tutar',    value: Calc.fmt(l.totalTL),                        accent: [185,28,28] }, hasUni, FONT);
-      _kart(doc, M + (cw+3)*3,    y, cw, 22, { label: 'LPG L/100km',  value: l.avgL100 > 0 ? l.avgL100.toFixed(2) : '—', accent: [217,119,6] }, hasUni, FONT);
+      // 4 KPI
+      const cw4 = (W - 2 * M - 9) / 4;
+      kpiBox(M, y, cw4, 24, 'Toplam Dolum', String(stats.count), `${l.count || 0} LPG · ${b.count || 0} Benzin`, BLUE);
+      kpiBox(M + cw4 + 3, y, cw4, 24, 'Toplam KM', totalKm.toLocaleString('tr-TR'), 'km yol', EMERALD);
+      kpiBox(M + (cw4 + 3) * 2, y, cw4, 24, 'Toplam Maliyet', Calc.fmt(totalCost), 'LPG + Benzin', RED);
+      kpiBox(M + (cw4 + 3) * 3, y, cw4, 24, 'Tasarruf', savings > 0 ? '+' + Calc.fmt(savings) : '—', savingsPercent > 0 ? `%${savingsPercent.toFixed(0)}` : '—', EMERALD);
       y += 30;
 
-      /* LPG DETAYLI */
-      if (l.count > 0) {
-        if (y > H - 60) { doc.addPage(); y = 20; }
-        _baslik(doc, 'LPG — DETAYLI TÜKETİM İSTATİSTİKLERİ', y, hasUni, FONT);
-        y += 10;
+      // Yakıt dağılımı
+      _roundRect(doc, M, y, W - 2 * M, 55, 3, LIGHT, BORDER);
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(NAVY[0], NAVY[1], NAVY[2]);
+      _txt(doc, 'YAKIT DAĞILIMI', M + 4, y + 7, null, hasUni);
 
-        const lcw = (W - 2 * M - 9) / 4;
-        _kart(doc, M,               y, lcw, 20, { label: 'Ölçülen KM',    value: l.totalKm.toLocaleString('tr-TR') + ' km',          accent: [37,99,235] }, hasUni, FONT);
-        _kart(doc, M + lcw + 3,     y, lcw, 20, { label: 'Ort. L/100km',  value: l.avgL100 > 0 ? l.avgL100.toFixed(2) : '—',         accent: [217,119,6] }, hasUni, FONT);
-        _kart(doc, M + (lcw+3)*2,   y, lcw, 20, { label: 'Ort. TL/km',    value: l.avgTlPerKm > 0 ? l.avgTlPerKm.toFixed(3) : '—',   accent: [8,145,178] }, hasUni, FONT);
-        _kart(doc, M + (lcw+3)*3,   y, lcw, 20, { label: 'Ort. TL/L',     value: l.avgFiyat.toFixed(2),                              accent: [146,64,14] }, hasUni, FONT);
-        y += 26;
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(CYAN[0], CYAN[1], CYAN[2]);
+      _txt(doc, '● LPG', M + 4, y + 15, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+      _txt(doc, `${l.count || 0} dolum · ${(l.totalLitre || 0).toFixed(1)} L · ${Calc.fmt(l.totalTL || 0)}`, M + 15, y + 15, null, hasUni);
+      _txt(doc, `Ort. tüketim: ${l.avgL100 > 0 ? l.avgL100.toFixed(2) : '—'} L/100km · Ort. maliyet: ${l.avgTlPerKm > 0 ? l.avgTlPerKm.toFixed(2) : '—'} ₺/km`, M + 4, y + 21, null, hasUni);
 
-        if (l.stats.count > 0) {
-          if (y > H - 40) { doc.addPage(); y = 20; }
-          _baslik(doc, 'TÜKETİM DAĞILIMI · ' + l.stats.count + ' ÖLÇÜM (L/100km)', y, hasUni, FONT);
-          y += 10;
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(AMBER[0], AMBER[1], AMBER[2]);
+      _txt(doc, '● BENZİN', M + 4, y + 30, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+      _txt(doc, `${b.count || 0} dolum · ${(b.totalLitre || 0).toFixed(1)} L · ${Calc.fmt(b.totalTL || 0)}`, M + 18, y + 30, null, hasUni);
+      _txt(doc, `Ort. fiyat: ${benzinAvgPrice > 0 ? benzinAvgPrice.toFixed(2) : '—'} ₺/L`, M + 4, y + 36, null, hasUni);
 
-          doc.setFillColor(248, 250, 252);
-          doc.rect(M, y - 4, W - 2 * M, 6, 'F');
-          doc.setFont(FONT, 'bold');
-          doc.setFontSize(7.5);
-          doc.setTextColor(100, 116, 139);
-          const colW = (W - 2 * M) / 6;
-          _txt(doc, 'MIN',    M + colW * 0 + 4, y, null, hasUni);
-          _txt(doc, 'P25',    M + colW * 1 + 4, y, null, hasUni);
-          _txt(doc, 'MEDYAN', M + colW * 2 + 4, y, null, hasUni);
-          _txt(doc, 'P75',    M + colW * 3 + 4, y, null, hasUni);
-          _txt(doc, 'P90',    M + colW * 4 + 4, y, null, hasUni);
-          _txt(doc, 'MAX',    M + colW * 5 + 4, y, null, hasUni);
-          y += 5;
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(EMERALD[0], EMERALD[1], EMERALD[2]);
+      _txt(doc, '● VERİMLİLİK', M + 4, y + 46, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+      _txt(doc, `LPG skoru: ${lpgScore}/100 · ${lpgScore >= 85 ? 'Mükemmel' : lpgScore >= 70 ? 'İyi' : lpgScore >= 55 ? 'Orta' : 'Düşük'}`, M + 28, y + 46, null, hasUni);
 
-          doc.setFont(FONT, 'normal');
-          doc.setFontSize(10);
-          doc.setTextColor(15, 23, 42);
-          _txt(doc, l.stats.min.toFixed(2),    M + colW * 0 + 4, y + 2, null, hasUni);
-          _txt(doc, l.stats.p25.toFixed(2),    M + colW * 1 + 4, y + 2, null, hasUni);
-          _txt(doc, l.stats.median.toFixed(2), M + colW * 2 + 4, y + 2, null, hasUni);
-          _txt(doc, l.stats.p75.toFixed(2),    M + colW * 3 + 4, y + 2, null, hasUni);
-          _txt(doc, l.stats.p90.toFixed(2),    M + colW * 4 + 4, y + 2, null, hasUni);
-          _txt(doc, l.stats.max.toFixed(2),    M + colW * 5 + 4, y + 2, null, hasUni);
-          y += 7;
+      drawFooter();
 
-          doc.setFont(FONT, 'normal');
-          doc.setFontSize(8);
-          doc.setTextColor(100, 116, 139);
-          _txt(doc, `Standart Sapma: ${l.stats.stdDev.toFixed(3)} L/100km`, M, y + 2, null, hasUni);
-          y += 10;
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 2 — İSTATİSTİKLER
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawHeader('Tüketim İstatistikleri');
+      y = 24;
+
+      y = sectionTitle('LPG TÜKETİM İSTATİSTİKLERİ (L/100km)', y);
+
+      doc.setFillColor(NAVY[0], NAVY[1], NAVY[2]);
+      doc.rect(M, y, W - 2 * M, 7, 'F');
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(255, 255, 255);
+      _txt(doc, 'METRİK', M + 3, y + 5, null, hasUni);
+      _txt(doc, 'DEĞER', M + 90, y + 5, null, hasUni);
+      _txt(doc, 'AÇIKLAMA', M + 125, y + 5, null, hasUni);
+      y += 8;
+
+      const statRows = [
+        { label: 'Ortalama (Mean)', value: lpgMean > 0 ? lpgMean.toFixed(2) + ' L/100km' : '—', desc: 'Tüm ölçümlerin ortalaması' },
+        { label: 'Medyan (Median)', value: lpgMedian > 0 ? lpgMedian.toFixed(2) + ' L/100km' : '—', desc: 'Ortadaki değer' },
+        { label: 'Standart Sapma (σ)', value: lpgStd > 0 ? lpgStd.toFixed(2) + ' L' : '—', desc: 'Değişkenlik ölçüsü' },
+        { label: 'Varyasyon Katsayısı (CV)', value: lpgCv > 0 ? lpgCv.toFixed(1) + '%' : '—', desc: lpgCv < 15 ? 'İstikrarlı' : lpgCv < 25 ? 'Orta' : 'Değişken' },
+        { label: 'Minimum', value: lpgMin > 0 ? lpgMin.toFixed(2) + ' L/100km' : '—', desc: 'En düşük tüketim' },
+        { label: '25. Yüzdelik (Q1)', value: lpgP25 > 0 ? lpgP25.toFixed(2) + ' L/100km' : '—', desc: 'Alt çeyrek sınırı' },
+        { label: '75. Yüzdelik (Q3)', value: lpgP75 > 0 ? lpgP75.toFixed(2) + ' L/100km' : '—', desc: 'Üst çeyrek sınırı' },
+        { label: '90. Yüzdelik (P90)', value: lpgP90 > 0 ? lpgP90.toFixed(2) + ' L/100km' : '—', desc: 'Yüksek eşik' },
+        { label: 'Maksimum', value: lpgMax > 0 ? lpgMax.toFixed(2) + ' L/100km' : '—', desc: 'En yüksek tüketim' }
+      ];
+
+      statRows.forEach((r, idx) => {
+        if (y > H - 25) { drawFooter(); doc.addPage(); pageNum++; drawHeader('Tüketim İstatistikleri (devam)'); y = 24; }
+        if (idx % 2 === 0) {
+          doc.setFillColor(LIGHT[0], LIGHT[1], LIGHT[2]);
+          doc.rect(M, y - 4, W - 2 * M, 7, 'F');
         }
-
-        if (l.dolumAraligi) {
-          if (y > H - 25) { doc.addPage(); y = 20; }
-          doc.setFont(FONT, 'bold');
-          doc.setFontSize(9.5);
-          doc.setTextColor(15, 23, 42);
-          _txt(doc, `Dolum Aralığı:  Ort. ${l.dolumAraligi.ortalama.toFixed(0)} gün  ·  Min ${l.dolumAraligi.min}  ·  Max ${l.dolumAraligi.max}  ·  Medyan ${l.dolumAraligi.medyan.toFixed(0)} gün`, M + 2, y + 2, null, hasUni);
-          y += 8;
-        }
-
-        if (l.fiyatTrend) {
-          if (y > H - 25) { doc.addPage(); y = 20; }
-          const renkTrend = l.fiyatTrend.yuzde > 0 ? [220, 38, 38] : [5, 150, 105];
-          const ok = l.fiyatTrend.yuzde > 0 ? '↑' : '↓';
-          doc.setFont(FONT, 'bold');
-          doc.setFontSize(9.5);
-          doc.setTextColor(...renkTrend);
-          _txt(doc, `LPG Fiyat Trendi:  ${l.fiyatTrend.ilk.toFixed(2)} → ${l.fiyatTrend.son.toFixed(2)} TL/L  (${ok} %${Math.abs(l.fiyatTrend.yuzde).toFixed(1)})`, M + 2, y + 2, null, hasUni);
-          y += 8;
-        }
-
-        if (l.enEkonomik && l.enPahali) {
-          if (y > H - 25) { doc.addPage(); y = 20; }
-          doc.setFont(FONT, 'bold');
-          doc.setFontSize(9.5);
-          doc.setTextColor(5, 150, 105);
-          _txt(doc, `En Verimli:  ${(l.enEkonomik._lpgL100 || 0).toFixed(2)} L/100km  (${dayjs(l.enEkonomik.tarih).format('DD MMM YYYY')})`, M + 2, y + 2, null, hasUni);
-          y += 6;
-          doc.setTextColor(220, 38, 38);
-          _txt(doc, `En Yüksek:   ${(l.enPahali._lpgL100 || 0).toFixed(2)} L/100km  (${dayjs(l.enPahali.tarih).format('DD MMM YYYY')})`, M + 2, y + 2, null, hasUni);
-          y += 8;
-        }
-
-        if (l.trend) {
-          if (y > H - 25) { doc.addPage(); y = 20; }
-          const renkT = l.trend.yon === 'up' ? [220, 38, 38] : (l.trend.yon === 'down' ? [5, 150, 105] : [100, 116, 139]);
-          const okT = l.trend.yon === 'up' ? '↑' : (l.trend.yon === 'down' ? '↓' : '≈');
-          doc.setFont(FONT, 'bold');
-          doc.setFontSize(9.5);
-          doc.setTextColor(...renkT);
-          _txt(doc, `Son Tüketim Trendi:  ${l.trend.onceki.toFixed(2)} → ${l.trend.son.toFixed(2)} L/100km  (${okT} %${Math.abs(l.trend.yuzde).toFixed(1)})`, M + 2, y + 2, null, hasUni);
-          y += 8;
-        }
-
-        if (l.projeksiyon.aylikTL > 0) {
-          if (y > H - 30) { doc.addPage(); y = 20; }
-          doc.setFont(FONT, 'normal');
-          doc.setFontSize(9);
-          doc.setTextColor(100, 116, 139);
-          _txt(doc, 'Aylık Projeksiyon (son 6 ay ortalaması)', M + 2, y + 2, null, hasUni);
-          y += 5;
-          doc.setFont(FONT, 'bold');
-          doc.setFontSize(10);
-          doc.setTextColor(15, 23, 42);
-          _txt(doc, `${Calc.fmt(l.projeksiyon.aylikTL)}  ·  ${l.projeksiyon.aylikLitre.toFixed(1)} L  ·  ${l.projeksiyon.aylikKm.toLocaleString('tr-TR')} km`, M + 2, y + 2, null, hasUni);
-          y += 10;
-        }
-      }
-
-      /* BENZİN — Sadece toplamlar */
-      if (b.count > 0) {
-        if (y > H - 40) { doc.addPage(); y = 20; }
-        y += 4;
-        _baslik(doc, 'BENZİN — TOPLAM TUTARLAR (KM HESABI YOK)', y, hasUni, FONT);
-        y += 10;
-
         doc.setFont(FONT, 'normal');
-        doc.setFontSize(10);
-        doc.setTextColor(15, 23, 42);
-        _txt(doc, `${b.count} dolum  ·  Toplam ${b.totalLitre.toFixed(2)} L  ·  ${Calc.fmt(b.totalTL)}  ·  Ort. ${b.avgFiyat.toFixed(2)} TL/L`, M + 2, y + 2, null, hasUni);
-        y += 6;
+        doc.setFontSize(8.5);
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        _txt(doc, r.label, M + 3, y, null, hasUni);
+        doc.setFont(FONT, 'bold');
+        doc.setTextColor(BLUE[0], BLUE[1], BLUE[2]);
+        _txt(doc, r.value, M + 90, y, null, hasUni);
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+        _txt(doc, r.desc, M + 125, y, null, hasUni);
+        y += 7;
+      });
 
-        if (b.fiyatTrend) {
-          const renkTrend = b.fiyatTrend.yuzde > 0 ? [220, 38, 38] : [5, 150, 105];
-          const ok = b.fiyatTrend.yuzde > 0 ? '↑' : '↓';
-          doc.setFont(FONT, 'bold');
-          doc.setFontSize(9);
-          doc.setTextColor(...renkTrend);
-          _txt(doc, `Fiyat Trendi:  ${b.fiyatTrend.ilk.toFixed(2)} → ${b.fiyatTrend.son.toFixed(2)} TL/L  (${ok} %${Math.abs(b.fiyatTrend.yuzde).toFixed(1)})`, M + 2, y + 2, null, hasUni);
-          y += 6;
-        }
+      y += 8;
 
-        doc.setFont(FONT, 'italic');
+      // Dolum aralığı ve trend
+      if (l.dolumAraligi && y < H - 50) {
+        y = sectionTitle('DOLUM ARALIĞI & TREND', y);
+        _roundRect(doc, M, y, W - 2 * M, 26, 3, LIGHT, BORDER);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(NAVY[0], NAVY[1], NAVY[2]);
+        _txt(doc, 'Dolum Aralığı', M + 4, y + 7, null, hasUni);
+        doc.setFont(FONT, 'normal');
         doc.setFontSize(8);
-        doc.setTextColor(148, 163, 184);
-        _txt(doc, 'Not: Benzin için KM/tüketim hesabı yapılmaz. Sadece litre ve TL toplamı tutulur.', M + 2, y + 2, null, hasUni);
-        y += 10;
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        _txt(doc, `Ort: ${l.dolumAraligi.ortalama.toFixed(0)} gün`, M + 35, y + 7, null, hasUni);
+        _txt(doc, `Min: ${l.dolumAraligi.min} gün`, M + 68, y + 7, null, hasUni);
+        _txt(doc, `Max: ${l.dolumAraligi.max} gün`, M + 100, y + 7, null, hasUni);
+        _txt(doc, `Medyan: ${l.dolumAraligi.medyan.toFixed(0)} gün`, M + 130, y + 7, null, hasUni);
+
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(NAVY[0], NAVY[1], NAVY[2]);
+        _txt(doc, 'Son Trend', M + 4, y + 17, null, hasUni);
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(8);
+        if (l.trend) {
+          const trendColor = l.trend.yon === 'up' ? RED : (l.trend.yon === 'down' ? EMERALD : GRAY);
+          const trendArrow = l.trend.yon === 'up' ? '▲' : (l.trend.yon === 'down' ? '▼' : '≈');
+          doc.setTextColor(trendColor[0], trendColor[1], trendColor[2]);
+          doc.setFont(FONT, 'bold');
+          _txt(doc, `${l.trend.onceki.toFixed(2)} → ${l.trend.son.toFixed(2)} L/100km`, M + 35, y + 17, null, hasUni);
+          _txt(doc, `${trendArrow} %${Math.abs(l.trend.yuzde).toFixed(1)} ${l.trend.yon === 'up' ? 'artış' : l.trend.yon === 'down' ? 'azalış' : 'sabit'}`, M + 80, y + 17, null, hasUni);
+        } else {
+          doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+          _txt(doc, 'Yeterli veri yok', M + 35, y + 17, null, hasUni);
+        }
+        y += 32;
       }
 
-      /* AYLIK LPG ÖZET */
-      if (l.monthly.length > 0) {
-        if (y > H - 60) { doc.addPage(); y = 20; }
-        _baslik(doc, 'AYLIK LPG ÖZETİ', y, hasUni, FONT);
-        y += 10;
+      // Fiyat trendi
+      if (l.fiyatTrend && y < H - 30) {
+        _roundRect(doc, M, y, W - 2 * M, 20, 3, LIGHT, BORDER);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(NAVY[0], NAVY[1], NAVY[2]);
+        _txt(doc, 'LPG Fiyat Trendi', M + 4, y + 7, null, hasUni);
+        const fColor = l.fiyatTrend.yuzde > 0 ? RED : EMERALD;
+        const fArrow = l.fiyatTrend.yuzde > 0 ? '▲' : '▼';
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(10);
+        doc.setTextColor(fColor[0], fColor[1], fColor[2]);
+        _txt(doc, `${l.fiyatTrend.ilk.toFixed(2)} → ${l.fiyatTrend.son.toFixed(2)} ₺/L`, M + 45, y + 7, null, hasUni);
+        _txt(doc, `${fArrow} %${Math.abs(l.fiyatTrend.yuzde).toFixed(1)}`, M + 105, y + 7, null, hasUni);
+        y += 26;
+      }
 
-        doc.setFillColor(248, 250, 252);
-        doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+      // En verimli / en pahalı
+      if (l.enEkonomik && l.enPahali && y < H - 30) {
+        _roundRect(doc, M, y, W - 2 * M, 22, 3, LIGHT, BORDER);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(EMERALD[0], EMERALD[1], EMERALD[2]);
+        _txt(doc, '✓ En Verimli Dolum:', M + 4, y + 7, null, hasUni);
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        _txt(doc, `${(l.enEkonomik._lpgL100 || 0).toFixed(2)} L/100km · ${dayjs(l.enEkonomik.tarih).format('DD MMM YYYY')}`, M + 35, y + 7, null, hasUni);
+
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(RED[0], RED[1], RED[2]);
+        _txt(doc, '✗ En Yüksek:', M + 4, y + 16, null, hasUni);
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        _txt(doc, `${(l.enPahali._lpgL100 || 0).toFixed(2)} L/100km · ${dayjs(l.enPahali.tarih).format('DD MMM YYYY')}`, M + 35, y + 16, null, hasUni);
+        y += 28;
+      }
+
+      // Projeksiyon
+      if (l.projeksiyon && l.projeksiyon.aylikTL > 0 && y < H - 40) {
+        y = sectionTitle('AYLIK PROJEKSİYON (Son 6 ay ortalaması)', y);
+        const cw3 = (W - 2 * M - 6) / 3;
+        kpiBox(M, y, cw3, 22, 'Aylık Tutar', Calc.fmt(l.projeksiyon.aylikTL), 'tahmini', RED);
+        kpiBox(M + cw3 + 3, y, cw3, 22, 'Aylık Litre', l.projeksiyon.aylikLitre.toFixed(1) + ' L', 'tahmini', CYAN);
+        kpiBox(M + (cw3 + 3) * 2, y, cw3, 22, 'Aylık KM', l.projeksiyon.aylikKm.toLocaleString('tr-TR') + ' km', 'tahmini', EMERALD);
+        y += 28;
+      }
+
+      drawFooter();
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 3 — SIRALI SİSTEM ANALİZİ
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawHeader('Sıralı Sistem Analizi');
+      y = 24;
+
+      y = sectionTitle('SIRALI SİSTEM (LPG → BENZİN GEÇİŞİ)', y, PURPLE);
+
+      _roundRect(doc, M, y, W - 2 * M, 28, 3, [245, 243, 255], [196, 181, 253]);
+      doc.setFillColor(PURPLE[0], PURPLE[1], PURPLE[2]);
+      doc.rect(M, y, 3, 28, 'F');
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(PURPLE[0], PURPLE[1], PURPLE[2]);
+      _txt(doc, 'Sıralı Sistem Nedir?', M + 8, y + 7, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+      const descLines = doc.splitTextToSize(
+        "LPG'li araçlar sıralı sistemde ilk 1-2 km benzinle çalışır. Motor ısınınca (~40°C) otomatik LPG'ye geçer. Yüksek devir ve rampalarda bir miktar benzin de enjekte edilebilir. Bu rapor, LPG dolumlarından soğuk başlatma sayısını tahmin eder ve benzin tüketimini analiz eder.",
+        W - 2 * M - 12
+      );
+      descLines.slice(0, 4).forEach((line, idx) => _txt(doc, line, M + 8, y + 13 + idx * 3.5, null, hasUni));
+      y += 34;
+
+      const cw4b = (W - 2 * M - 9) / 4;
+      kpiBox(M, y, cw4b, 24, 'Soğuk Başlatma', String(coldStarts), 'LPG dolum sayısı', PURPLE);
+      kpiBox(M + cw4b + 3, y, cw4b, 24, 'Tahmini Isınma', warmUpTotal.toFixed(1) + ' L', 'Benzin tüketimi', AMBER);
+      kpiBox(M + (cw4b + 3) * 2, y, cw4b, 24, 'Kayıtlı Benzin', trackedBenzin.toFixed(1) + ' L', 'Toplam benzin', BLUE);
+      kpiBox(M + (cw4b + 3) * 3, y, cw4b, 24, 'Isınma Maliyeti', Calc.fmt(warmUpCost), 'Tahmini tutar', RED);
+      y += 30;
+
+      y = sectionTitle('KAPSAMA ANALİZİ', y);
+      _roundRect(doc, M, y, W - 2 * M, 24, 3, LIGHT, BORDER);
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(NAVY[0], NAVY[1], NAVY[2]);
+      _txt(doc, 'Benzin Kapsama Oranı:', M + 4, y + 7, null, hasUni);
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(14);
+      if (coverageRatio < 0.7) doc.setTextColor(RED[0], RED[1], RED[2]);
+      else if (coverageRatio > 1.3) doc.setTextColor(BLUE[0], BLUE[1], BLUE[2]);
+      else doc.setTextColor(EMERALD[0], EMERALD[1], EMERALD[2]);
+      _txt(doc, (coverageRatio * 100).toFixed(0) + '%', M + 50, y + 8, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+      let coverMsg = '';
+      if (trackedBenzin === 0 && coldStarts > 0) coverMsg = 'Isınma benzin tüketimi kaydedilmemiş. Gerçek tüketim daha yüksek olabilir.';
+      else if (coverageRatio < 0.7) coverMsg = `Kayıtlı benzin, ısınma için gerekenden %${Math.round((1 - coverageRatio) * 100)} düşük.`;
+      else if (coverageRatio > 1.3) coverMsg = `Fazla benzin tüketimi (${extraBenzin.toFixed(1)} L) — yüksek devir/rampa olabilir.`;
+      else if (coverageRatio > 0) coverMsg = 'Isınma tüketimi dengeli takip ediliyor.';
+      const coverLines = doc.splitTextToSize(coverMsg, W - 2 * M - 8);
+      coverLines.slice(0, 2).forEach((line, idx) => _txt(doc, line, M + 4, y + 16 + idx * 3.5, null, hasUni));
+      y += 30;
+
+      y = sectionTitle('ÖNERİLER', y);
+      const seqRecs = [];
+      if (trackedBenzin === 0 && coldStarts > 0) seqRecs.push({ title: '⚠ Isınma Benzinini Kaydedin', text: 'Her soğuk başlatma ~0.3 L benzin tüketir. Bu tüketimi düzenli kaydetmek daha doğru analiz sağlar.' });
+      if (coverageRatio > 1.3) seqRecs.push({ title: 'ℹ Yüksek Benzin Tüketimi', text: `Kayıtlı benzin, ısınma için gerekenden ${extraBenzin.toFixed(1)} L fazla. Yüksek devir/rampa/soğuk hava kaynaklı olabilir.` });
+      if (coverageRatio >= 0.7 && coverageRatio <= 1.3) seqRecs.push({ title: '✓ Dengeli Tüketim', text: 'Sıralı sistem benzin tüketimi bilimsel beklentilerle uyumlu.' });
+      if ((l.avgL100 || 0) > 14) seqRecs.push({ title: '⚠ Yüksek LPG Tüketimi', text: `LPG tüketiminiz ${l.avgL100.toFixed(1)} L/100km. Tipik 11-14 aralığının üzerinde. Sürüş tarzı/bakım kontrol edin.` });
+
+      seqRecs.forEach((rec) => {
+        if (y > H - 30) return;
+        _roundRect(doc, M, y, W - 2 * M, 20, 2, LIGHT, BORDER);
+        doc.setFillColor(PURPLE[0], PURPLE[1], PURPLE[2]);
+        doc.rect(M, y, 2.5, 20, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(NAVY[0], NAVY[1], NAVY[2]);
+        _txt(doc, rec.title, M + 6, y + 6, null, hasUni);
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        const lines = doc.splitTextToSize(rec.text, W - 2 * M - 10);
+        lines.slice(0, 3).forEach((line, li) => _txt(doc, line, M + 6, y + 11 + li * 3.2, null, hasUni));
+        y += 22;
+      });
+
+      drawFooter();
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 4 — TASARRUF ANALİZİ
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawHeader('Tasarruf Analizi');
+      y = 24;
+
+      y = sectionTitle('LPG İLE TOPLAM TASARRUF', y, EMERALD);
+
+      _roundRect(doc, M, y, W - 2 * M, 48, 4, [236, 253, 245], [167, 243, 208]);
+      doc.setFillColor(EMERALD[0], EMERALD[1], EMERALD[2]);
+      doc.rect(M, y, 4, 48, 'F');
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(EMERALD[0], EMERALD[1], EMERALD[2]);
+      _txt(doc, 'TOPLAM TASARRUF', M + 10, y + 10, null, hasUni);
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(26);
+      doc.setTextColor(EMERALD[0], EMERALD[1], EMERALD[2]);
+      _txt(doc, (savings > 0 ? '+' : '') + Calc.fmt(savings), M + 10, y + 24, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+      _txt(doc, `Aynı km benzinle ${Calc.fmt(hypotheticalBenzinCost)} tutardı.`, M + 10, y + 34, null, hasUni);
+      _txt(doc, `Tasarruf oranı: %${savingsPercent.toFixed(1)}`, M + 10, y + 41, null, hasUni);
+      y += 56;
+
+      y = sectionTitle('DETAYLI HESAPLAMA', y);
+      const cw3 = (W - 2 * M - 6) / 3;
+      kpiBox(M, y, cw3, 26, 'Gerçek Maliyet', Calc.fmt(totalCost), 'LPG + Benzin', BLUE);
+      kpiBox(M + cw3 + 3, y, cw3, 26, 'Benzin Olsaydı', Calc.fmt(hypotheticalBenzinCost), `${hypotheticalBenzin.toFixed(1)} L benzin`, AMBER);
+      kpiBox(M + (cw3 + 3) * 2, y, cw3, 26, 'Tasarruf', (savings > 0 ? '+' : '') + Calc.fmt(savings), `%${savingsPercent.toFixed(1)}`, EMERALD);
+      y += 34;
+
+      y = sectionTitle('HESAPLAMA YÖNTEMİ', y);
+      _roundRect(doc, M, y, W - 2 * M, 55, 3, LIGHT, BORDER);
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(NAVY[0], NAVY[1], NAVY[2]);
+      _txt(doc, 'Adım Adım Hesaplama', M + 4, y + 7, null, hasUni);
+      const calcLines = [
+        `1. LPG ile kat edilen mesafe: ${totalKm.toLocaleString('tr-TR')} km`,
+        `2. LPG ortalama tüketim: ${(l.avgL100 || 0) > 0 ? l.avgL100.toFixed(2) : '—'} L/100km`,
+        `3. Aynı km için benzin tüketimi: ${hypotheticalBenzin.toFixed(1)} L`,
+        `4. Benzin ortalama fiyatı: ${benzinAvgPrice.toFixed(2)} ₺/L`,
+        `5. Benzin olsaydı maliyet: ${Calc.fmt(hypotheticalBenzinCost)}`,
+        `6. Gerçek maliyet (LPG + Benzin): ${Calc.fmt(totalCost)}`,
+        `7. Tasarruf: ${Calc.fmt(savings)} (%${savingsPercent.toFixed(1)})`
+      ];
+      calcLines.forEach((line, idx) => {
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        _txt(doc, line, M + 4, y + 15 + idx * 5, null, hasUni);
+      });
+      y += 62;
+
+      _roundRect(doc, M, y, W - 2 * M, 22, 3, [254, 243, 199], [252, 211, 77]);
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(AMBER[0], AMBER[1], AMBER[2]);
+      _txt(doc, 'FORMÜL:', M + 4, y + 7, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+      _txt(doc, 'Tasarruf = (Benzin Olsaydı) - (Gerçek Maliyet)', M + 4, y + 14, null, hasUni);
+      _txt(doc, 'Benzin Olsaydı = (LPG L/100km × Toplam KM ÷ 100) × Benzin ₺/L', M + 4, y + 19, null, hasUni);
+
+      drawFooter();
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 5 — GRAFİKLER
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawHeader('Grafiksel Analiz');
+      y = 24;
+
+      // Aylık LPG chart
+      if (l.monthly && l.monthly.length > 0 && typeof Chart !== 'undefined') {
+        try {
+          y = sectionTitle('AYLIK LPG TÜKETİMİ', y);
+          const monthlyData = {
+            labels: l.monthly.map(m => m.label || ''),
+            datasets: [{ label: 'Litre', data: l.monthly.map(m => m.lpgLitre || 0), backgroundColor: 'rgba(8,145,178,0.85)', borderColor: '#0891B2', borderWidth: 1, borderRadius: 4 }]
+          };
+          const chart64 = await _renderChartToBase64('bar', monthlyData, {
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { callback: v => v + 'L' } } }
+          });
+          if (chart64) { doc.addImage(chart64, 'PNG', M, y, W - 2 * M, 50); y += 56; }
+        } catch (e) { console.warn('[Fuel PDF] Chart 1:', e); }
+      }
+
+      // Trend
+      if (l.monthly && l.monthly.length >= 2 && y < H - 60 && typeof Chart !== 'undefined') {
+        try {
+          y = sectionTitle('TÜKETİM TRENDİ (L/100km)', y);
+          const trendData = {
+            labels: l.monthly.map(m => m.label || ''),
+            datasets: [{ label: 'L/100km', data: l.monthly.map(m => m.avgL100 || 0), borderColor: '#92400E', backgroundColor: 'rgba(146,64,14,0.15)', borderWidth: 2, fill: true, tension: 0.3 }]
+          };
+          const chart64 = await _renderChartToBase64('line', trendData, {
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { callback: v => v + ' L' } } }
+          });
+          if (chart64) { doc.addImage(chart64, 'PNG', M, y, W - 2 * M, 50); y += 56; }
+        } catch (e) { console.warn('[Fuel PDF] Chart 2:', e); }
+      }
+
+      // Maliyet karşılaştırma
+      if (totalCost > 0 && y < H - 60 && typeof Chart !== 'undefined') {
+        try {
+          y = sectionTitle('MALİYET KARŞILAŞTIRMA', y);
+          const compData = {
+            labels: ['Gerçek', 'Benzin Olsaydı'],
+            datasets: [{ data: [totalCost, hypotheticalBenzinCost], backgroundColor: ['#0891B2', '#92400E'], borderWidth: 0 }]
+          };
+          const chart64 = await _renderChartToBase64('doughnut', compData, {
+            plugins: { legend: { position: 'right', labels: { font: { size: 11 } } } }
+          });
+          if (chart64) { doc.addImage(chart64, 'PNG', M, y, W - 2 * M, 55); y += 62; }
+        } catch (e) { console.warn('[Fuel PDF] Chart 3:', e); }
+      }
+
+      drawFooter();
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 6+ — KRONOLOJİK DOLUM GEÇMİŞİ (Detaylı)
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawHeader('Dolum Geçmişi (Kronolojik)');
+      y = 24;
+
+      y = sectionTitle(`TÜM DOLUMLAR (${chronological.length} kayıt · en eski → en yeni)`, y);
+
+      // Tablo başlığı
+      const drawChronoHeader = () => {
+        doc.setFillColor(NAVY[0], NAVY[1], NAVY[2]);
+        doc.rect(M, y - 4, W - 2 * M, 8, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, '#', M + 2, y + 0.5, null, hasUni);
+        _txt(doc, 'TARİH', M + 10, y + 0.5, null, hasUni);
+        _txt(doc, 'KM', M + 32, y + 0.5, null, hasUni);
+        _txt(doc, 'YAKIT', M + 55, y + 0.5, null, hasUni);
+        _txt(doc, 'LİTRE', M + 78, y + 0.5, null, hasUni);
+        _txt(doc, 'L/100', M + 100, y + 0.5, null, hasUni);
+        _txt(doc, '₺/L', M + 122, y + 0.5, null, hasUni);
+        _txt(doc, 'TUTAR', W - M - 2, y + 0.5, { align: 'right' }, hasUni);
+        y += 8;
+      };
+      drawChronoHeader();
+
+      chronological.forEach((i, idx) => {
+        if (y > H - 20) {
+          drawFooter();
+          doc.addPage();
+          pageNum++;
+          drawHeader('Dolum Geçmişi (devam)');
+          y = 24;
+          drawChronoHeader();
+        }
+
+        const lpgL = (i._lpg && i._lpg.litre) || 0;
+        const bznL = (i._benzin && i._benzin.litre) || 0;
+        const totalL = lpgL + bznL;
+        const fuelType = lpgL > 0 && bznL === 0 ? 'LPG'
+                        : bznL > 0 && lpgL === 0 ? 'BENZİN'
+                        : 'KARMA';
+        const typeColor = fuelType === 'LPG' ? CYAN : (fuelType === 'BENZİN' ? AMBER : PURPLE);
+        const pricePerL = totalL > 0 ? (i._toplamTL || 0) / totalL : 0;
+
+        if (idx % 2 === 0) {
+          doc.setFillColor(LIGHT[0], LIGHT[1], LIGHT[2]);
+          doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
+        }
+
+        // #
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+        _txt(doc, String(idx + 1), M + 2, y, null, hasUni);
+
+        // Tarih
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        _txt(doc, dayjs(i.tarih).format('DD MMM YY'), M + 10, y, null, hasUni);
+
+        // KM
+        doc.setFont(FONT, 'normal');
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        _txt(doc, (i._km || 0).toLocaleString('tr-TR'), M + 32, y, null, hasUni);
+
+        // Yakıt tipi
+        doc.setFont(FONT, 'bold');
+        doc.setTextColor(typeColor[0], typeColor[1], typeColor[2]);
+        _txt(doc, fuelType, M + 55, y, null, hasUni);
+
+        // Litre
+        doc.setFont(FONT, 'normal');
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        _txt(doc, totalL.toFixed(1) + ' L', M + 78, y, null, hasUni);
+
+        // L/100
+        doc.setFont(FONT, 'bold');
+        doc.setTextColor(AMBER[0], AMBER[1], AMBER[2]);
+        _txt(doc, i._lpgL100 > 0 ? i._lpgL100.toFixed(2) : '—', M + 100, y, null, hasUni);
+
+        // ₺/L
+        doc.setFont(FONT, 'normal');
+        doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+        _txt(doc, pricePerL > 0 ? pricePerL.toFixed(2) : '—', M + 122, y, null, hasUni);
+
+        // Tutar
+        doc.setFont(FONT, 'bold');
+        doc.setTextColor(RED[0], RED[1], RED[2]);
+        _txt(doc, Calc.fmt(i._toplamTL || 0), W - M - 2, y, { align: 'right' }, hasUni);
+
+        y += 6.5;
+      });
+
+      drawFooter();
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA — AYLIK ÖZET
+      // ═══════════════════════════════════════════════════════════════
+      if (l.monthly && l.monthly.length > 0) {
+        doc.addPage();
+        pageNum++;
+        drawHeader('Aylık Özet');
+        y = 24;
+
+        y = sectionTitle('AYLIK LPG TÜKETİM DÖKÜMÜ', y);
+
+        doc.setFillColor(NAVY[0], NAVY[1], NAVY[2]);
+        doc.rect(M, y - 4, W - 2 * M, 7, 'F');
         doc.setFont(FONT, 'bold');
         doc.setFontSize(7.5);
-        doc.setTextColor(100, 116, 139);
-        _txt(doc, 'DÖNEM',   M + 3,   y, null, hasUni);
-        _txt(doc, 'DOLUM',   M + 50,  y, null, hasUni);
-        _txt(doc, 'LİTRE',   M + 70,  y, null, hasUni);
-        _txt(doc, 'TUTAR',   M + 105, y, null, hasUni);
-        _txt(doc, 'KM',      M + 140, y, null, hasUni);
-        _txt(doc, 'L/100',   M + 165, y, null, hasUni);
-        y += 5;
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, 'DÖNEM', M + 3, y + 0.5, null, hasUni);
+        _txt(doc, 'DOLUM', M + 45, y + 0.5, { align: 'right' }, hasUni);
+        _txt(doc, 'LİTRE', M + 68, y + 0.5, { align: 'right' }, hasUni);
+        _txt(doc, 'TUTAR', M + 100, y + 0.5, { align: 'right' }, hasUni);
+        _txt(doc, 'KM', M + 130, y + 0.5, { align: 'right' }, hasUni);
+        _txt(doc, 'L/100', M + 158, y + 0.5, { align: 'right' }, hasUni);
+        _txt(doc, '₺/km', W - M - 3, y + 0.5, { align: 'right' }, hasUni);
+        y += 7;
 
-        l.monthly.slice(-12).forEach((m, idx) => {
-          if (y > H - 20) { doc.addPage(); y = 20; }
+        l.monthly.forEach((m, idx) => {
+          if (y > H - 20) { drawFooter(); doc.addPage(); pageNum++; drawHeader('Aylık Özet (devam)'); y = 24; }
           if (idx % 2 === 0) {
-            doc.setFillColor(252, 253, 255);
+            doc.setFillColor(LIGHT[0], LIGHT[1], LIGHT[2]);
             doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
           }
           doc.setFont(FONT, 'normal');
-          doc.setFontSize(8.5);
-          doc.setTextColor(15, 23, 42);
-          _txt(doc, m.label, M + 3, y, null, hasUni);
-          _txt(doc, String(m.lpgCount || 0), M + 52, y, null, hasUni);
-          _txt(doc, m.lpgLitre.toFixed(1) + ' L', M + 70, y, null, hasUni);
-          _txt(doc, Calc.fmt(m.lpgTL), M + 105, y, null, hasUni);
-          _txt(doc, m.km.toLocaleString('tr-TR') + ' km', M + 140, y, null, hasUni);
-          _txt(doc, m.avgL100 > 0 ? m.avgL100.toFixed(2) : '—', M + 165, y, null, hasUni);
+          doc.setFontSize(8);
+          doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+          _txt(doc, m.label || '—', M + 3, y, null, hasUni);
+          _txt(doc, String(m.lpgCount || 0), M + 45, y, { align: 'right' }, hasUni);
+          doc.setTextColor(CYAN[0], CYAN[1], CYAN[2]);
+          _txt(doc, (m.lpgLitre || 0).toFixed(1) + ' L', M + 68, y, { align: 'right' }, hasUni);
+          doc.setTextColor(RED[0], RED[1], RED[2]);
+          doc.setFont(FONT, 'bold');
+          _txt(doc, Calc.fmt(m.lpgTL || 0), M + 100, y, { align: 'right' }, hasUni);
+          doc.setFont(FONT, 'normal');
+          doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+          _txt(doc, (m.km || 0).toLocaleString('tr-TR'), M + 130, y, { align: 'right' }, hasUni);
+          doc.setFont(FONT, 'bold');
+          doc.setTextColor(AMBER[0], AMBER[1], AMBER[2]);
+          _txt(doc, m.avgL100 > 0 ? m.avgL100.toFixed(2) : '—', M + 158, y, { align: 'right' }, hasUni);
+          const cpk = m.km > 0 ? (m.lpgTL / m.km) : 0;
+          _txt(doc, cpk > 0 ? cpk.toFixed(2) : '—', W - M - 3, y, { align: 'right' }, hasUni);
+          doc.setFont(FONT, 'normal');
           y += 6.5;
         });
-        y += 8;
+
+        drawFooter();
       }
 
-      /* SON DOLUMLAR */
-      if (stats.items.length > 0) {
-        if (y > H - 60) { doc.addPage(); y = 20; }
-        _baslik(doc, 'SON DOLUMLAR', y, hasUni, FONT);
-        y += 10;
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA — SON DOLUMLAR (Kart görünümü)
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawHeader('Son Dolumlar');
+      y = 24;
 
-        doc.setFillColor(248, 250, 252);
-        doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+      y = sectionTitle(`SON ${Math.min(10, allItems.length)} DOLUM (en yeni → en eski)`, y);
+
+      const last10 = [...allItems].sort((a, c) => (c.tarih || '').localeCompare(a.tarih || '')).slice(0, 10);
+
+      last10.forEach((i, idx) => {
+        if (y > H - 30) return;
+
+        const lpgL = (i._lpg && i._lpg.litre) || 0;
+        const bznL = (i._benzin && i._benzin.litre) || 0;
+        const totalL = lpgL + bznL;
+        const fuelType = lpgL > 0 && bznL === 0 ? 'LPG' : bznL > 0 && lpgL === 0 ? 'BENZİN' : 'KARMA';
+        const typeColor = fuelType === 'LPG' ? CYAN : (fuelType === 'BENZİN' ? AMBER : PURPLE);
+        const pricePerL = totalL > 0 ? (i._toplamTL || 0) / totalL : 0;
+
+        _roundRect(doc, M, y - 3, W - 2 * M, 22, 2, LIGHT, BORDER);
+        doc.setFillColor(typeColor[0], typeColor[1], typeColor[2]);
+        doc.rect(M, y - 3, 3, 22, 'F');
+
+        // Sol taraf: Tarih + yakıt tipi
         doc.setFont(FONT, 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+        _txt(doc, dayjs(i.tarih).format('DD MMMM YYYY'), M + 8, y + 3, null, hasUni);
+
+        doc.setFont(FONT, 'normal');
         doc.setFontSize(7.5);
-        doc.setTextColor(100, 116, 139);
-        _txt(doc, 'TARİH',  M + 3,   y, null, hasUni);
-        _txt(doc, 'KM',     M + 30,  y, null, hasUni);
-        _txt(doc, 'YAKIT',  M + 70,  y, null, hasUni);
-        _txt(doc, 'L/100',  M + 130, y, null, hasUni);
-        _txt(doc, 'TUTAR',  W - M - 3, y, { align: 'right' }, hasUni);
-        y += 5;
+        doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+        _txt(doc, `${fuelType} dolum`, M + 8, y + 9, null, hasUni);
+        _txt(doc, `${(i._km || 0).toLocaleString('tr-TR')} km`, M + 8, y + 14, null, hasUni);
 
-        stats.items.slice(-25).reverse().forEach((i, idx) => {
-          if (y > H - 20) { doc.addPage(); y = 20; }
-          if (idx % 2 === 0) {
-            doc.setFillColor(252, 253, 255);
-            doc.rect(M, y - 4, W - 2 * M, 7, 'F');
-          }
+        // Orta: metrikler
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(CYAN[0], CYAN[1], CYAN[2]);
+        _txt(doc, totalL.toFixed(1) + ' L', M + 70, y + 3, null, hasUni);
 
-          doc.setFont(FONT, 'bold');
-          doc.setFontSize(8.5);
-          doc.setTextColor(15, 23, 42);
-          _txt(doc, dayjs(i.tarih).format('DD MMM YY'), M + 3, y, null, hasUni);
+        doc.setTextColor(AMBER[0], AMBER[1], AMBER[2]);
+        _txt(doc, i._lpgL100 > 0 ? i._lpgL100.toFixed(2) + ' L/100' : '—', M + 70, y + 9, null, hasUni);
 
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+        _txt(doc, pricePerL > 0 ? pricePerL.toFixed(2) + ' ₺/L' : '—', M + 70, y + 14, null, hasUni);
+
+        // Sağ: tutar
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(RED[0], RED[1], RED[2]);
+        _txt(doc, Calc.fmt(i._toplamTL || 0), W - M - 8, y + 5, { align: 'right' }, hasUni);
+
+        if (i.aciklama) {
           doc.setFont(FONT, 'normal');
-          doc.setTextColor(71, 85, 105);
-          _txt(doc, i._km.toLocaleString('tr-TR') + ' km', M + 30, y, null, hasUni);
+          doc.setFontSize(7);
+          doc.setTextColor(GRAY[0], GRAY[1], GRAY[2]);
+          const descShort = i.aciklama.length > 45 ? i.aciklama.substring(0, 42) + '…' : i.aciklama;
+          _txt(doc, descShort, M + 8, y + 19, null, hasUni);
+        }
 
-          const fuelParts = [];
-          if (i._lpg.litre > 0)    fuelParts.push(`L:${i._lpg.litre.toFixed(1)}L`);
-          if (i._benzin.litre > 0) fuelParts.push(`B:${i._benzin.litre.toFixed(1)}L`);
-          doc.setTextColor(8, 145, 178);
-          _txt(doc, fuelParts.join(' · '), M + 70, y, null, hasUni);
+        y += 24;
+      });
 
-          doc.setTextColor(217, 119, 6);
-          _txt(doc, i._lpgL100 ? i._lpgL100.toFixed(2) : '—', M + 130, y, null, hasUni);
+      drawFooter();
 
-          doc.setFont(FONT, 'bold');
-          doc.setTextColor(185, 28, 28);
-          _txt(doc, Calc.fmt(i._toplamTL), W - M - 3, y, { align: 'right' }, hasUni);
-          y += 7;
-        });
-      }
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA — KAPANIŞ
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawHeader('Kapanış');
+      y = 30;
 
+      _roundRect(doc, M, y, W - 2 * M, 40, 3, NAVY, null);
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(255, 255, 255);
+      _txt(doc, 'RAPOR ÖZETİ', M + 8, y + 10, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(200, 220, 255);
+      _txt(doc, `Bu rapor ${dateStr} · ${timeStr} tarihinde otomatik oluşturuldu.`, M + 8, y + 20, null, hasUni);
+      _txt(doc, `Tüm veriler yerel cihazınızda güvenle saklanmaktadır. EBHA Mani v6.0`, M + 8, y + 28, null, hasUni);
+      y += 50;
+
+      _roundRect(doc, M, y, W - 2 * M, 24, 3, [236, 253, 245], [167, 243, 208]);
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(EMERALD[0], EMERALD[1], EMERALD[2]);
+      _txt(doc, '✓ Tasarruf Özeti', M + 4, y + 7, null, hasUni);
+      doc.setFont(FONT, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(DARK[0], DARK[1], DARK[2]);
+      _txt(doc, `LPG ile toplam ${Calc.fmt(savings)} (%${savingsPercent.toFixed(0)}) tasarruf ettiniz.`, M + 4, y + 14, null, hasUni);
+      _txt(doc, `Bu tasarrufu yatırım araçlarıyla değerlendirmeyi düşünebilirsiniz.`, M + 4, y + 20, null, hasUni);
+
+      drawFooter();
+
+      // ═══ KAYDET ═══
       const total = doc.internal.getNumberOfPages();
-      for (let i = 1; i <= total; i++) {
-        doc.setPage(i);
-        _footer(doc, i, total, hasUni, FONT);
-      }
-
-      doc.save(`ebhamani_akaryakit_${dayjs().format('YYYY-MM-DD_HHmm')}.pdf`);
+      doc.save(`ebhamani_akaryakit_${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}.pdf`);
       Swal.close();
-      showToast('📄 PDF indirildi!');
+      showToast('📄 Detaylı PDF indirildi!');
     } catch (err) {
       console.error('[FuelPDF]', err);
       Swal.close();
       Swal.fire({ icon: 'error', title: 'PDF Hatası', text: err.message || 'Rapor oluşturulamadı' });
     }
   },
-  /* ⛽ AKARYAKIT İSTATİSTİKLERİ — Bağımsız JSON export */
-  async exportFuelStatsJSON() {
-    try {
-      const stats = Calc.fuelStats();
-      if (stats.count === 0) {
-        showToast('ℹ️ Akaryakıt kaydı yok');
-        return;
-      }
 
-      const data = {
-        _type: 'ebha_akaryakit_analiz',
-        _version: '1.0',
-        appName: 'EBHA Mani',
-        exportedAt: new Date().toISOString(),
 
-        /* HAM KAYITLAR — ileride ana yedekle birleştirilebilir */
-        records: stats.items.map(i => ({
-          id: i.id,
-          tarih: i.tarih,
-          kategori: i.kategori,
-          miktar: i.miktar,
-          aciklama: i.aciklama || '',
-          fuel: i.fuel
-        })),
-
-        /* HESAPLANMIŞ İSTATİSTİKLER — referans/analiz amaçlı */
-        statistics: {
-          toplamDolum: stats.count,
-          lpg: {
-            dolum: stats.lpg.count,
-            toplamLitre: stats.lpg.totalLitre,
-            toplamTL:    stats.lpg.totalTL,
-            toplamKm:    stats.lpg.totalKm,
-            ortalamaL100:   stats.lpg.avgL100,
-            ortalamaTlKm:   stats.lpg.avgTlPerKm,
-            ortalamaFiyat:  stats.lpg.avgFiyat,
-            dagilim: stats.lpg.stats,
-            dolumAraligi: stats.lpg.dolumAraligi,
-            fiyatTrendi:  stats.lpg.fiyatTrend,
-            tuketimTrendi: stats.lpg.trend,
-            projeksiyon:  stats.lpg.projeksiyon,
-            enVerimli: stats.lpg.enEkonomik ? {
-              tarih: stats.lpg.enEkonomik.tarih,
-              l100: stats.lpg.enEkonomik._lpgL100
-            } : null,
-            enYuksek: stats.lpg.enPahali ? {
-              tarih: stats.lpg.enPahali.tarih,
-              l100: stats.lpg.enPahali._lpgL100
-            } : null,
-            aylik: stats.lpg.monthly.map(m => ({
-              donem: m.label,
-              litre: m.lpgLitre,
-              tutar: m.lpgTL,
-              km: m.km,
-              l100: m.avgL100
-            }))
-          },
-          benzin: {
-            dolum: stats.benzin.count,
-            toplamLitre: stats.benzin.totalLitre,
-            toplamTL:    stats.benzin.totalTL,
-            ortalamaFiyat: stats.benzin.avgFiyat,
-            fiyatTrendi: stats.benzin.fiyatTrend
-          }
-        }
-      };
-
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = Object.assign(document.createElement('a'), {
-        href: url,
-        download: `ebhamani_akaryakit_${dayjs().format('YYYY-MM-DD_HHmm')}.json`
-      });
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(`📥 ${stats.count} dolum + istatistikler yedeklendi`);
-    } catch (e) {
-      console.error('[exportFuelStatsJSON]', e);
-      Swal.fire({ icon: 'error', title: 'Yedek Hatası', text: e.message });
-    }
-  },
-  /* ⛽ AKARYAKIT JSON YEDEĞİNİ GERİ YÜKLE */
-async importFuelStatsJSON(file) {
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async (e) => {
-    try {
-      const raw = JSON.parse(e.target.result);
-
-      /* 1) Format doğrulama */
-      if (!raw || raw._type !== 'ebha_akaryakit_analiz') {
-        Swal.fire({
-          icon: 'error',
-          title: 'Geçersiz Dosya',
-          html: `<p>Bu dosya akaryakıt analizi yedeği değil.</p>
-                 <p style="font-size:12px;color:var(--text3);margin-top:6px;">
-                   Beklenen <code>"_type": "ebha_akaryakit_analiz"</code> alanı yok.
-                 </p>`,
-          confirmButtonText: 'Tamam'
-        });
-        return;
-      }
-
-      /* 2) Kayıt doğrulama */
-      const records = Array.isArray(raw.records) ? raw.records : [];
-      const valid = records.filter(r =>
-        r && typeof r === 'object' &&
-        r.id && r.tarih && r.miktar != null &&
-        r.fuel && typeof r.fuel === 'object'
-      );
-
-      if (!valid.length) {
-        Swal.fire({
-          icon: 'error',
-          title: 'Geçersiz Kayıt',
-          text: 'Dosyada geçerli akaryakıt kaydı bulunamadı.'
-        });
-        return;
-      }
-
-      /* 3) Mevcut ID'ler — aktif + tüm arşivler */
-      const existingIds = new Set();
-      state.giderler.forEach(g => existingIds.add(String(g.id)));
-      Object.values(state.archives).forEach(a => {
-        if (Array.isArray(a.giderler)) {
-          a.giderler.forEach(g => existingIds.add(String(g.id)));
-        }
-      });
-
-      /* 4) Yeni kayıtları ayır */
-      const yeniKayitlar = valid.filter(r => !existingIds.has(String(r.id)));
-
-      if (!yeniKayitlar.length) {
-        Swal.fire({
-          icon: 'info',
-          title: 'Yeni Kayıt Yok',
-          text: `${valid.length} kaydın tümü sistemde zaten mevcut.`
-        });
-        return;
-      }
-
-      /* 5) Onay */
-      const result = await Swal.fire({
-        icon: 'question',
-        title: '⛽ Akaryakıt Yedeği Yükle',
-        html: `<div style="text-align:left;">
-          <p>Dosyada <strong>${valid.length}</strong> kayıt bulundu.</p>
-          <div style="margin:12px 0;padding:10px;background:var(--surface2);border-radius:8px;font-size:12px;">
-            <div style="display:flex;justify-content:space-between;padding:3px 0;">
-              <span>Zaten mevcut:</span>
-              <strong style="color:var(--text3);">${valid.length - yeniKayitlar.length}</strong>
-            </div>
-            <div style="display:flex;justify-content:space-between;padding:3px 0;">
-              <span>Yeni eklenecek:</span>
-              <strong style="color:var(--accent);">${yeniKayitlar.length}</strong>
-            </div>
-          </div>
-          <div style="padding:10px;background:var(--primary-light);border-radius:8px;font-size:11.5px;line-height:1.6;color:var(--text2);">
-            ✅ Sadece <strong>yeni kayıtlar</strong> eklenecek. Mevcut verileriniz korunur. ID çakışması engellenir.
-          </div>
-        </div>`,
-        showCancelButton: true,
-        confirmButtonText: '✅ Yükle',
-        cancelButtonText: 'İptal',
-        width: Math.min(440, window.innerWidth - 24)
-      });
-      if (!result.isConfirmed) return;
-
-      /* 6) Dağıtım — aktif vs arşiv */
-      let activeAdded = 0;
-      let archiveAdded = 0;
-
-      yeniKayitlar.forEach(r => {
-        const item = {
-          id: r.id,
-          miktar: Number(r.miktar) || 0,
-          kategori: (r.kategori === 'Akaryakıt') ? 'Araç Yakıt' : (r.kategori || 'Araç Yakıt'),
-          tarih: r.tarih,
-          aciklama: r.aciklama || '',
-          fuel: r.fuel,
-          createdAt: r.createdAt || new Date().toISOString()
-        };
-
-        const monthKey = SalaryMonth.keyOf(r.tarih);
-
-        if (state.archives[monthKey]) {
-          if (!Array.isArray(state.archives[monthKey].giderler)) {
-            state.archives[monthKey].giderler = [];
-          }
-          state.archives[monthKey].giderler.push(item);
-          archiveAdded++;
-        } else {
-          state.giderler.push(item);
-          activeAdded++;
-        }
-      });
-
-      /* 7) Kaydet */
-      if (activeAdded > 0)  await saveGiderler();
-      if (archiveAdded > 0) await saveArchives();
-
-      await addLog('json_import',
-        `Akaryakıt yedeği: ${yeniKayitlar.length} kayıt (${activeAdded} aktif, ${archiveAdded} arşiv)`,
-        { kaynak: 'fuel_json_import' });
-
-      /* 8) Başarı mesajı */
-      Swal.fire({
-        icon: 'success',
-        title: '✅ Yükleme Tamamlandı',
-        html: `<p><strong>${yeniKayitlar.length}</strong> akaryakıt kaydı eklendi.</p>
-               ${archiveAdded > 0
-                 ? `<p style="font-size:12px;color:var(--text3);margin-top:6px;">
-                      ${activeAdded} aktif listeye · ${archiveAdded} arşive
-                    </p>`
-                 : ''}`,
-        confirmButtonText: 'Tamam'
-      });
-
-      /* 9) Rapor sayfasını yenile */
-      await this.renderRapor();
-
-    } catch (err) {
-      console.error('[importFuelStatsJSON]', err);
-      Swal.fire({
-        icon: 'error',
-        title: 'Yükleme Hatası',
-        text: err.message || 'JSON formatı hatalı veya bozuk.'
-      });
-    }
-  };
-  reader.onerror = () => Swal.fire({ icon: 'error', title: 'Dosya Okunamadı' });
-  reader.readAsText(file);
-},
-  /* ⛽ Akaryakıt Trend PNG */
-  async exportFuelChartPNG() {
-    try {
-      showToast('📊 PNG hazırlanıyor...');
-      const stats = Calc.fuelStats();
-      if (stats.count === 0) { showToast('ℹ️ Kayıt yok'); return; }
-
-      const l = stats.lpg;
-      const b = stats.benzin;
-
-      const W = 1200;
-      let H = 400;  // dynamic later
-      
-      // ─── Helper'lar ───
-      const _roundRect = (ctx, x, y, w, h, r, fill) => {
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.lineTo(x + w - r, y);
-        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-        ctx.lineTo(x + w, y + h - r);
-        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-        ctx.lineTo(x + r, y + h);
-        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-        ctx.lineTo(x, y + r);
-        ctx.quadraticCurveTo(x, y, x + r, y);
-        ctx.closePath();
-        ctx.fillStyle = fill;
-        ctx.fill();
-      };
-      
-      // Estimate height
-      const hasChart = Charts.instances[this._fuelChartId] || Charts.instances['fuelAnalysisChart'];
-      H += 100; // summary card area
-      H += 300; // detail card
-      if (b.count > 0) H += 140;
-      if (hasChart) H += 420;
-      if (l.monthly.length > 0) H += 100 + Math.min(12, l.monthly.length) * 30;
-      H += 80; // footer
-      
-      const canvas = document.createElement('canvas');
-      canvas.width = W;
-      canvas.height = H;
-      const ctx = canvas.getContext('2d');
-      
-      const txt = (text, x, y, size, color, weight, align) => {
-        ctx.font = `${weight || 400} ${size}px Inter, -apple-system, Arial, sans-serif`;
-        ctx.fillStyle = color || '#0B1527';
-        ctx.textAlign = align || 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText(String(text || ''), x, y);
-      };
-      
-      // ─── BG ───
-      ctx.fillStyle = '#F7F8FA';
-      ctx.fillRect(0, 0, W, H);
-      
-      // ─── HEADER ───
-      const headerGrad = ctx.createLinearGradient(0, 0, W, 150);
-      headerGrad.addColorStop(0, '#0891B2');
-      headerGrad.addColorStop(1, '#0E7490');
-      ctx.fillStyle = headerGrad;
-      ctx.fillRect(0, 0, W, 150);
-      
-      txt('AKARYAKIT ANALİZİ', 60, 40, 36, '#FFFFFF', 800);
-      txt('LPG Odaklı Tüketim & İstatistik Raporu', 60, 90, 18, '#CFEFFB', 500);
-      txt(dayjs().format('DD MMMM YYYY · HH:mm'), W - 60, 90, 16, '#CFEFFB', 500, 'right');
-      
-      let y = 190;
-      
-      // ─── SUMMARY CARDS ───
-      const cardW = (W - 120 - 30) / 4;
-      const cardH = 100;
-      const drawCard = (x, yy, label, value, accent) => {
-        _roundRect(ctx, x, yy, cardW, cardH, 12, '#FFFFFF');
-        ctx.fillStyle = accent;
-        ctx.fillRect(x, yy, cardW, 6);
-        txt(label, x + 20, yy + 25, 12, '#7B8A9E', 600);
-        txt(value, x + 20, yy + 55, 22, accent, 800);
-      };
-      
-      drawCard(60,              y, 'TOPLAM DOLUM', String(stats.count),                  '#0891B2');
-      drawCard(60 + cardW + 10, y, 'LPG LİTRE',    l.totalLitre.toFixed(2) + ' L',        '#0891B2');
-      drawCard(60 + (cardW + 10) * 2, y, 'LPG TUTAR', Calc.fmt(l.totalTL),               '#B91C1C');
-      drawCard(60 + (cardW + 10) * 3, y, 'LPG L/100KM', l.avgL100 > 0 ? l.avgL100.toFixed(2) : '—', '#D97706');
-      
-      y += cardH + 20;
-      
-      // ─── LPG DETAYLARI ───
-      _roundRect(ctx, 60, y, W - 120, 280, 16, '#FFFFFF');
-      txt('LPG DETAYLI İSTATİSTİKLER', 90, y + 20, 20, '#0E7490', 800);
-      
-      const dY = y + 60;
-      const dW = (W - 120 - 90) / 4;
-      const dX = 90;
-      
-      const drawDetail = (x, yy, label, value, color) => {
-        txt(label, x, yy, 12, '#7B8A9E', 600);
-        txt(value, x, yy + 22, 20, color, 800);
-      };
-      
-      drawDetail(dX,            dY, 'Ölçülen KM',    l.totalKm.toLocaleString('tr-TR') + ' km', '#2563EB');
-      drawDetail(dX + dW,       dY, 'Ort. L/100km',  l.avgL100 > 0 ? l.avgL100.toFixed(2) : '—', '#D97706');
-      drawDetail(dX + dW * 2,   dY, 'Ort. TL/km',    l.avgTlPerKm > 0 ? l.avgTlPerKm.toFixed(3) : '—', '#0891B2');
-      drawDetail(dX + dW * 3,   dY, 'Ort. TL/L',     l.avgFiyat.toFixed(2),                       '#92400E');
-      
-      const s2Y = dY + 70;
-      txt('Tüketim Dağılımı', dX, s2Y, 14, '#3D4A5C', 700);
-      const s3Y = s2Y + 28;
-      if (l.stats.count > 0) {
-        txt(`Min: ${l.stats.min.toFixed(2)}`, dX, s3Y, 13, '#7B8A9E', 500);
-        txt(`Medyan: ${l.stats.median.toFixed(2)}`, dX + 220, s3Y, 13, '#7B8A9E', 500);
-        txt(`Max: ${l.stats.max.toFixed(2)}`, dX + 480, s3Y, 13, '#7B8A9E', 500);
-        txt(`Std: ${l.stats.stdDev.toFixed(3)}`, dX + 720, s3Y, 13, '#7B8A9E', 500);
-      }
-      
-      const s4Y = s3Y + 30;
-      if (l.dolumAraligi) {
-        txt(`Dolum Aralığı: Ort. ${l.dolumAraligi.ortalama.toFixed(0)} gün (min ${l.dolumAraligi.min}, max ${l.dolumAraligi.max})`, dX, s4Y, 13, '#7B8A9E', 500);
-      }
-      if (l.trend) {
-        const ok = l.trend.yon === 'up' ? '↑' : '↓';
-        const c = l.trend.yon === 'up' ? '#B91C1C' : '#047857';
-        txt(`Son Trend: ${l.trend.onceki.toFixed(2)} → ${l.trend.son.toFixed(2)} (${ok} %${Math.abs(l.trend.yuzde).toFixed(1)})`, dX + 500, s4Y, 13, c, 700);
-      }
-      
-      y += 300;
-      
-      // ─── BENZİN ───
-      if (b.count > 0) {
-        _roundRect(ctx, 60, y, W - 120, 120, 16, '#FFFFFF');
-        txt('BENZİN — YARDIMCI YAKIT', 90, y + 20, 16, '#1E40AF', 800);
-        txt(`${b.count} dolum · ${b.totalLitre.toFixed(2)} L · ${Calc.fmt(b.totalTL)} · Ort. ${b.avgFiyat.toFixed(2)} TL/L`, 90, y + 55, 14, '#3D4A5C', 500);
-        txt('Not: Benzin için KM/tüketim hesabı yapılmaz.', 90, y + 85, 12, '#7B8A9E', 400);
-        y += 140;
-      }
-      
-      // ─── CHART ───
-      if (hasChart) {
-        _roundRect(ctx, 60, y, W - 120, 400, 16, '#FFFFFF');
-        txt('LPG TÜKETİM TRENDİ', 90, y + 20, 16, '#0E7490', 800);
-        try {
-          const chartUrl = hasChart.toBase64Image('image/png', 1);
-          const img = new Image();
-          await new Promise((resolve) => {
-            img.onload = resolve;
-            img.onerror = resolve;
-            img.src = chartUrl;
-          });
-          if (img.complete && img.naturalWidth > 0) {
-            ctx.drawImage(img, 90, y + 60, W - 180, 320);
-          }
-        } catch (chartErr) {
-          console.warn('[PNG] Chart draw failed:', chartErr);
-        }
-        y += 420;
-      }
-      
-      // ─── AYLIK TABLO ───
-      if (l.monthly.length > 0) {
-        const rows = l.monthly.slice(-12);
-        const tableH = 70 + rows.length * 30;
-        _roundRect(ctx, 60, y, W - 120, tableH, 16, '#FFFFFF');
-        txt('AYLIK LPG ÖZETİ', 90, y + 20, 16, '#0E7490', 800);
-        
-        txt('DÖNEM',  90,  y + 60, 11, '#7B8A9E', 700);
-        txt('DOLUM',  400, y + 60, 11, '#7B8A9E', 700);
-        txt('LİTRE',  550, y + 60, 11, '#7B8A9E', 700);
-        txt('TUTAR',  750, y + 60, 11, '#7B8A9E', 700);
-        txt('KM',     950, y + 60, 11, '#7B8A9E', 700);
-        txt('L/100', 1100, y + 60, 11, '#7B8A9E', 700);
-        
-        rows.forEach((m, i) => {
-          const ry = y + 90 + i * 30;
-          txt(m.label,                             90, ry, 13, '#0B1527', 600);
-          txt(String(m.lpgCount || 0),            400, ry, 13, '#3D4A5C', 500);
-          txt(m.lpgLitre.toFixed(1) + ' L',       550, ry, 13, '#0891B2', 700);
-          txt(Calc.fmt(m.lpgTL),                  750, ry, 13, '#B91C1C', 700);
-          txt(m.km.toLocaleString('tr-TR') + ' km', 950, ry, 13, '#3D4A5C', 500);
-          txt(m.avgL100 > 0 ? m.avgL100.toFixed(2) : '—', 1100, ry, 13, '#D97706', 700);
-        });
-        
-        y += tableH + 20;
-      }
-      
-      // ─── FOOTER ───
-      ctx.fillStyle = '#7B8A9E';
-      ctx.font = '500 14px Inter, Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('EBHA Mani · Paranı gör, geleceğini planla', W / 2, H - 40);
-      
-      // ─── DOWNLOAD ───
-      canvas.toBlob(blob => {
-        if (!blob) { showToast('⚠️ PNG oluşturulamadı'); return; }
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `akaryakit_analiz_${dayjs().format('YYYY-MM-DD_HHmm')}.png`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showToast('📊 PNG indirildi!');
-      }, 'image/png');
-      
-    } catch (e) {
-      console.error('[exportFuelChartPNG] Hata:', e);
-      showToast('⚠️ PNG indirilemedi: ' + (e.message || 'Bilinmeyen hata'));
-    }
-  },
+    
+  
   /* ══════════════════════════════════════
      ARŞİV
   ══════════════════════════════════════ */
@@ -23086,20 +23265,40 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   if (typeof App._fuelHistoryPage === 'undefined') App._fuelHistoryPage = 1;
   if (typeof App._fuelHistoryPerPage === 'undefined') App._fuelHistoryPerPage = 6;
   console.log('  ✓ State init tamam');
-
-  // ═══════════════════════════════════════════════════════════════
-  // 3. MODE TOGGLE
-  // ═══════════════════════════════════════════════════════════════
-  App.toggleFuelMode = async function(targetMode) {
+App.toggleFuelMode = async function(targetMode) {
     const currentMode = this._fuelCurrentMode || 'lpg';
     if (currentMode === targetMode) return;
 
+    // Global güncel KM'yi hesapla
+    const stats = Calc.fuelStats();
+    const kms = (stats.items || []).map(i => Number(i._km) || 0).filter(k => k > 0);
+    const currentKm = kms.length > 0 ? Math.max(...kms) : 0;
+
+    // Modal aç
     const { value: km, isConfirmed } = await Swal.fire({
       title: 'Geçiş Yapılıyor',
-      html: `<div style="text-align:center;"><div style="font-size:17px;font-weight:800;margin-bottom:8px;color:#0F2A5C;">${currentMode.toUpperCase()} → ${targetMode.toUpperCase()}</div><div style="font-size:12px;color:#7B8A9E;margin-bottom:14px;">Güncel kilometre bilgisini girin<br><small>(Geçiş bu km ile kaydedilir)</small></div></div>`,
+      html: `
+        <div style="text-align:center;">
+          <div style="font-size:17px;font-weight:800;margin-bottom:8px;color:#0F2A5C;">
+            ${currentMode.toUpperCase()} → ${targetMode.toUpperCase()}
+          </div>
+          <div style="font-size:12px;color:#7B8A9E;margin-bottom:14px;">
+            Güncel kilometre bilgisini girin<br>
+            <small>(Geçiş bu km ile kaydedilir)</small>
+          </div>
+          <div style="display:inline-block;padding:8px 16px;background:rgba(15,42,92,.08);border-radius:8px;font-size:11px;color:#3D4A5C;font-weight:600;">
+            <i class="fas fa-tachometer-alt" style="margin-right:4px;color:#0F2A5C;"></i>
+            Global Güncel KM: <strong style="color:#0F2A5C;font-size:14px;">${currentKm.toLocaleString('tr-TR')}</strong>
+          </div>
+          <div style="margin-top:8px;font-size:10.5px;color:#7B8A9E;">
+            ${currentKm > 0 ? 'Bu değerden küçük giremezsiniz' : 'Henüz KM kaydı yok'}
+          </div>
+        </div>
+      `,
       input: 'number',
-      inputPlaceholder: 'Örn: 45250',
-      inputAttributes: { min: 0, step: 1 },
+      inputPlaceholder: currentKm > 0 ? String(currentKm + 1) : 'Örn: 45250',
+      inputValue: currentKm > 0 ? currentKm + 1 : '',
+      inputAttributes: { min: currentKm > 0 ? currentKm + 1 : 1, step: 1 },
       showCancelButton: true,
       confirmButtonText: 'Geçiş Yap',
       cancelButtonText: 'İptal',
@@ -23109,6 +23308,9 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
         if (!v || isNaN(v)) return 'Geçerli bir km girin';
         const n = parseInt(v, 10);
         if (n <= 0) return 'Km 0\'dan büyük olmalı';
+        if (currentKm > 0 && n <= currentKm) {
+          return `Km, güncel değerden (${currentKm.toLocaleString('tr-TR')}) büyük olmalı`;
+        }
         return null;
       }
     });
@@ -23126,10 +23328,9 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     this._fuelCurrentMode = targetMode;
     try { localStorage.setItem('fuel_mode', targetMode); } catch (e) {}
 
-    if (typeof showToast === 'function') showToast(`✓ ${targetMode.toUpperCase()} moduna geçildi`);
+    if (typeof showToast === 'function') showToast(`✓ ${targetMode.toUpperCase()} moduna geçildi (${parseInt(km, 10).toLocaleString('tr-TR')} km)`);
     this.renderFuelAnalysis();
   };
-  console.log('  ✓ toggleFuelMode aktif');
 
   // ═══════════════════════════════════════════════════════════════
   // 4. PAGINATION
