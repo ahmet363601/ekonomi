@@ -5467,300 +5467,264 @@ input[type="month"].form-input,
 
 
 
+
 /* ═══════════════════════════════════════════════════════════════
-   FUEL PANEL v3 — Mode Toggle + Transitions + Pagination
+   FUEL PANEL v4 — Dual Fuel + Sıralı Sistem
    ═══════════════════════════════════════════════════════════════ */
 
-.fuel-pro-mode-toggle {
+.fuel-global-status {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.fuel-global-stat {
+  padding: 10px 12px;
+  background: linear-gradient(135deg, rgba(15,42,92,.06), rgba(15,42,92,.02));
+  border: 1px solid rgba(15,42,92,.15);
+  border-radius: 10px;
+  text-align: center;
+}
+.fuel-global-stat-label {
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--text3, #7B8A9E);
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  margin-bottom: 4px;
+}
+.fuel-global-stat-value {
+  font-family: 'Inter', sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text, #0B1527);
+  font-variant-numeric: tabular-nums;
+}
+
+.fuel-km-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(217,119,6,.12);
+  border: 1px solid rgba(217,119,6,.3);
+  border-radius: 10px;
+  color: #92400E;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+.fuel-km-warning i { font-size: 13px; flex-shrink: 0; }
+
+.fuel-dual-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   margin-bottom: 14px;
 }
-.mode-btn {
-  padding: 14px 12px;
-  border-radius: 12px;
-  border: 1.5px solid var(--border);
-  background: var(--surface2);
-  color: var(--text2);
-  font-family: 'Inter', sans-serif;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  transition: all .18s ease;
-  position: relative;
-  min-height: 52px;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-.mode-btn:active { transform: scale(.96); }
-.mode-btn i { font-size: 15px; }
-.mode-btn.active {
-  background: linear-gradient(135deg, #0F2A5C, #1E3A7A);
-  border-color: #0F2A5C;
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(15,42,92,.25);
-}
-.mode-badge {
-  position: absolute;
-  top: 4px;
-  right: 6px;
-  font-size: 8px;
-  font-weight: 800;
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: rgba(16,185,129,.25);
-  color: #10B981;
-  letter-spacing: .3px;
-}
-.mode-btn.active .mode-badge {
-  background: rgba(255,255,255,.25);
-  color: #fff;
-}
-
-.fuel-pro-transitions { margin-bottom: 14px; }
-.transitions-list {
+.fuel-type-col {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.transition-item {
+.fuel-type-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .3px;
+}
+.fuel-type-header.lpg-h {
+  background: linear-gradient(135deg, rgba(3,105,161,.15), rgba(3,105,161,.08));
+  color: #0369A1;
+}
+.fuel-type-header.benzin-h {
+  background: linear-gradient(135deg, rgba(146,64,14,.15), rgba(146,64,14,.08));
+  color: #92400E;
+}
+.fuel-type-header i { font-size: 12px; }
+.fuel-type-header span {
+  margin-left: auto;
+  font-size: 9px;
+  opacity: .7;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.fuel-type-stat {
+  padding: 10px 12px;
+  background: var(--surface2, #F7F8FA);
+  border-radius: 10px;
+  border: 1px solid var(--border, #DDE3EC);
+}
+.fuel-type-stat-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--text3, #7B8A9E);
+  text-transform: uppercase;
+  letter-spacing: .3px;
+  margin-bottom: 4px;
+}
+.fuel-type-stat-value {
+  font-family: 'Inter', sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text, #0B1527);
+  font-variant-numeric: tabular-nums;
+}
+.fuel-type-stat-value small {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text3, #7B8A9E);
+  margin-left: 2px;
+}
+
+.seq-system-box {
+  background: linear-gradient(135deg, rgba(124,58,237,.08), rgba(124,58,237,.04));
+  border: 1px solid rgba(124,58,237,.25);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.seq-system-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
-  background: var(--surface2);
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  font-size: 11px;
+  margin-bottom: 10px;
 }
-.t-badge {
-  font-size: 10px;
-  font-weight: 800;
-  padding: 3px 8px;
-  border-radius: 5px;
-  letter-spacing: .3px;
-}
-.t-badge.t-from {
-  background: rgba(220,38,38,.15);
-  color: #DC2626;
-}
-.t-badge.t-to {
-  background: rgba(5,150,105,.15);
-  color: #059669;
-}
-.t-arrow {
-  font-size: 10px;
-  color: var(--text3);
-  opacity: .6;
-}
-.t-meta {
-  margin-left: auto;
-  text-align: right;
+.seq-system-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #8B5CF6, #7C3AED);
+  color: #fff;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.t-meta strong {
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.t-meta small {
-  font-size: 9.5px;
-  color: var(--text3);
-  font-variant-numeric: tabular-nums;
-}
-.transitions-count {
-  margin-left: auto;
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--text3);
-  padding: 2px 8px;
-  background: var(--surface2);
-  border-radius: 99px;
-  font-variant-numeric: tabular-nums;
-}
-
-.fuel-pro-history { margin-bottom: 14px; }
-.history-count {
-  margin-left: auto;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--text3);
-  padding: 2px 8px;
-  background: var(--surface2);
-  border-radius: 99px;
-  font-variant-numeric: tabular-nums;
-}
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.history-item {
-  display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
-  background: var(--surface2);
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  cursor: pointer;
-  transition: all .15s ease;
-  -webkit-tap-highlight-color: transparent;
+  justify-content: center;
+  font-size: 14px;
+  flex-shrink: 0;
 }
-.history-item:active {
-  transform: scale(.985);
-  background: var(--surface3);
-}
-.history-item-left { flex: 1; min-width: 0; }
-.history-item-date {
+.seq-system-title {
   font-size: 12px;
-  font-weight: 700;
-  color: var(--text);
-  margin-bottom: 4px;
-}
-.history-item-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 10px;
-  color: var(--text3);
-  font-variant-numeric: tabular-nums;
-}
-.h-fuel-badge {
-  font-size: 9px;
   font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 4px;
+  color: #7C3AED;
+  text-transform: uppercase;
   letter-spacing: .3px;
 }
-.h-fuel-badge.h-lpg {
-  background: rgba(3,105,161,.15);
-  color: #0369A1;
+.seq-system-desc {
+  font-size: 11px;
+  color: var(--text2, #3D4A5C);
+  line-height: 1.5;
+  margin-bottom: 10px;
 }
-.h-fuel-badge.h-benzin {
-  background: rgba(146,64,14,.15);
-  color: #92400E;
+.seq-system-desc strong { color: #7C3AED; font-weight: 800; }
+
+.seq-stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
-.h-fuel-badge.h-karma {
-  background: rgba(124,58,237,.15);
-  color: #7C3AED;
+.seq-stat {
+  background: rgba(255,255,255,.55);
+  border: 1px solid rgba(124,58,237,.20);
+  border-radius: 8px;
+  padding: 8px 10px;
 }
-.h-km, .h-l100 { font-weight: 600; }
-.history-item-right { text-align: right; flex-shrink: 0; }
-.history-item-cost {
+.seq-stat-label {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text3, #7B8A9E);
+  text-transform: uppercase;
+  letter-spacing: .3px;
+  margin-bottom: 3px;
+}
+.seq-stat-value {
   font-family: 'Inter', sans-serif;
   font-size: 13px;
   font-weight: 800;
-  color: var(--danger);
+  color: var(--text, #0B1527);
   font-variant-numeric: tabular-nums;
 }
-.history-item-litre {
+.seq-stat-value small {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text3, #7B8A9E);
+  margin-left: 2px;
+}
+.seq-coverage {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
   font-size: 10.5px;
   font-weight: 700;
-  color: var(--text3);
-  margin-top: 2px;
-  font-variant-numeric: tabular-nums;
-}
-
-.history-pagination {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 10px 0;
-  margin-top: 6px;
-}
-.history-pagination .pg-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1.5px solid var(--border);
-  background: var(--surface2);
-  color: var(--text2);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  transition: all .15s ease;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-.history-pagination .pg-btn:active:not(:disabled) {
-  transform: scale(.92);
-  background: var(--primary-light);
-  color: var(--primary);
-}
-.history-pagination .pg-btn:disabled {
-  opacity: .3;
-  cursor: not-allowed;
-}
-.history-pagination .pg-info {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text3);
-  font-variant-numeric: tabular-nums;
-  min-width: 60px;
-  text-align: center;
-}
-
-.fuel-pro-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
   gap: 6px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  line-height: 1.4;
 }
-.fuel-pro-action-btn {
-  padding: 10px 8px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text2);
-  font-family: 'Inter', sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  transition: all .15s ease;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-  text-align: center;
-  min-height: 40px;
+.seq-coverage.ok {
+  background: rgba(5,150,105,.12);
+  color: #047857;
+  border: 1px solid rgba(5,150,105,.25);
 }
-.fuel-pro-action-btn:active {
-  transform: scale(.96);
-  background: var(--primary-light);
-  color: var(--primary);
-  border-color: var(--primary);
+.seq-coverage.warn {
+  background: rgba(217,119,6,.12);
+  color: #92400E;
+  border: 1px solid rgba(217,119,6,.25);
 }
-.fuel-pro-action-btn i { font-size: 12px; }
+.seq-coverage.info {
+  background: rgba(37,99,235,.12);
+  color: #1E40AF;
+  border: 1px solid rgba(37,99,235,.25);
+}
+.seq-coverage i { font-size: 12px; flex-shrink: 0; }
 
-@media (prefers-color-scheme: dark) {
-  .mode-btn { background: var(--surface3); }
-  .mode-btn.active {
-    background: linear-gradient(135deg, #1A2E55, #0F1E3A);
-  }
-  .history-item { background: var(--surface3); }
-  .history-item:active { background: var(--surface2); }
-  .transition-item { background: var(--surface3); }
+.history-item-dual {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 10px;
+  color: var(--text3, #7B8A9E);
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+}
+.history-item-dual .dual-badge {
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 8.5px;
+  font-weight: 800;
+}
+.history-item-dual .dual-badge.lpg {
+  background: rgba(3,105,161,.15);
+  color: #0369A1;
+}
+.history-item-dual .dual-badge.benzin {
+  background: rgba(146,64,14,.15);
+  color: #92400E;
 }
 
 @media (max-width: 380px) {
-  .fuel-pro-actions { grid-template-columns: 1fr; }
-  .mode-btn { font-size: 12px; padding: 12px 8px; }
+  .fuel-global-status { grid-template-columns: 1fr 1fr; }
+  .fuel-global-stat:last-child { grid-column: span 2; }
+  .fuel-type-stat-value { font-size: 13px; }
+  .seq-stat-value { font-size: 12px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .fuel-global-stat {
+    background: linear-gradient(135deg, rgba(74,123,200,.10), rgba(74,123,200,.03));
+    border-color: rgba(74,123,200,.25);
+  }
+  .seq-system-box {
+    background: linear-gradient(135deg, rgba(139,92,246,.12), rgba(139,92,246,.06));
+  }
+  .seq-stat { background: rgba(255,255,255,.04); }
+  .fuel-type-stat { background: var(--surface3, #080F1E); }
 }
 </style>
 
@@ -23057,111 +23021,10 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
 
 })();
 </script>
-<!-- ═══════════════════════════════════════════════════════════════
-     FUEL PANEL v3 — Tam entegre akaryakıt analizi
-     Mode toggle · Geçiş takibi · Sayfalı geçmiş · JSON export/import
-     ═══════════════════════════════════════════════════════════════ -->
-<script>
-(function setupFuelPanelV3() {
-  'use strict';
 
-  if (typeof App === 'undefined' || typeof Calc === 'undefined') {
-    setTimeout(setupFuelPanelV3, 100);
-    return;
-  }
 
-  if (App._fuelPanelV3) {
-    console.log('[Fuel Panel v3] Zaten aktif');
-    return;
-  }
 
-  console.log('%c🔄 Fuel Panel v3 başlıyor', 'font-size:13px;font-weight:bold;color:#0F2A5C');
-
-  // ═══ STATE ═══
-  App._fuelCurrentMode = localStorage.getItem('fuel_mode') || 'lpg';
-  try {
-    App._fuelTransitions = JSON.parse(localStorage.getItem('fuel_transitions') || '[]');
-    if (!Array.isArray(App._fuelTransitions)) App._fuelTransitions = [];
-  } catch (e) {
-    App._fuelTransitions = [];
-  }
-  App._fuelHistoryPage = 1;
-  App._fuelHistoryPerPage = 6;
-
-  // ═══════════════════════════════════════════════════════════════
-  // 1. MODE TOGGLE — LPG ⇄ Benzin
-  // ═══════════════════════════════════════════════════════════════
-  App.toggleFuelMode = async function(targetMode) {
-    const currentMode = this._fuelCurrentMode;
-    if (currentMode === targetMode) return;
-
-    const { value: km, isConfirmed } = await Swal.fire({
-      title: 'Geçiş Yapılıyor',
-      html: `
-        <div style="text-align:center;">
-          <div style="font-size:17px;font-weight:800;margin-bottom:8px;color:#0F2A5C;">
-            ${currentMode.toUpperCase()} → ${targetMode.toUpperCase()}
-          </div>
-          <div style="font-size:12px;color:#7B8A9E;margin-bottom:14px;">
-            Güncel kilometre bilgisini girin<br>
-            <small>(Geçiş bu km ile kaydedilir)</small>
-          </div>
-        </div>
-      `,
-      input: 'number',
-      inputPlaceholder: 'Örn: 45250',
-      inputAttributes: { min: 0, step: 1 },
-      showCancelButton: true,
-      confirmButtonText: 'Geçiş Yap',
-      cancelButtonText: 'İptal',
-      confirmButtonColor: '#0F2A5C',
-      cancelButtonColor: '#6B7280',
-      inputValidator: (v) => {
-        if (!v || isNaN(v)) return 'Geçerli bir km girin';
-        const n = parseInt(v, 10);
-        if (n <= 0) return 'Km 0\'dan büyük olmalı';
-        return null;
-      }
-    });
-
-    if (!isConfirmed || !km) return;
-
-    // Kaydet
-    this._fuelTransitions.push({
-      tarih: dayjs().format('YYYY-MM-DD'),
-      time: dayjs().format('HH:mm'),
-      from: currentMode,
-      to: targetMode,
-      km: parseInt(km, 10)
-    });
-    localStorage.setItem('fuel_transitions', JSON.stringify(this._fuelTransitions));
-
-    this._fuelCurrentMode = targetMode;
-    localStorage.setItem('fuel_mode', targetMode);
-
-    if (typeof showToast === 'function') {
-      showToast(`✓ ${targetMode.toUpperCase()} moduna geçildi`);
-    }
-
-    this.renderFuelAnalysis();
-  };
-
-  // ═══════════════════════════════════════════════════════════════
-  // 2. PAGINATION
-  // ═══════════════════════════════════════════════════════════════
-  App.setFuelHistoryPage = function(page) {
-    const stats = Calc.fuelStats();
-    const totalPages = Math.max(1, Math.ceil((stats.items || []).length / this._fuelHistoryPerPage));
-    if (page < 1) page = 1;
-    if (page > totalPages) page = totalPages;
-    this._fuelHistoryPage = page;
-    this.renderFuelAnalysis();
-  };
-
-  // ═══════════════════════════════════════════════════════════════
-  // 3. YENİ renderFuelAnalysis — Modern Panel
-  // ═══════════════════════════════════════════════════════════════
-  App.renderFuelAnalysis = function() {
+App.renderFuelAnalysis = function() {
     const el = document.getElementById('fuelAnalysisCard');
     if (!el) return;
 
@@ -23199,52 +23062,63 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       return;
     }
 
+    // ═══ VERİ HAZIRLIĞI ═══
     const lpg = stats.lpg || {};
     const benzin = stats.benzin || {};
+    const allItems = stats.items || [];
 
-    // ═══ KPI ═══
-    const kpiHTML = `
-      <div class="fuel-pro-kpi-grid">
-        <div class="fuel-pro-kpi k-blue">
-          <div class="fuel-pro-kpi-label">LPG Tüketim</div>
-          <div class="fuel-pro-kpi-value">${(lpg.totalLitre || 0).toFixed(1)}<small>L</small></div>
-          <div class="fuel-pro-kpi-sub">${lpg.count || 0} dolum</div>
-        </div>
-        <div class="fuel-pro-kpi k-amber">
-          <div class="fuel-pro-kpi-label">LPG Tutar</div>
-          <div class="fuel-pro-kpi-value">${Calc.fmt(lpg.totalTL || 0)}</div>
-          <div class="fuel-pro-kpi-sub">${lpg.avgFiyat ? lpg.avgFiyat.toFixed(2) + ' ₺/L' : '—'}</div>
-        </div>
-        <div class="fuel-pro-kpi k-green">
-          <div class="fuel-pro-kpi-label">Ort. Tüketim</div>
-          <div class="fuel-pro-kpi-value">${lpg.avgL100 > 0 ? lpg.avgL100.toFixed(2) : '—'}<small>L/100</small></div>
-          <div class="fuel-pro-kpi-sub">${(lpg.totalKm || 0).toLocaleString('tr-TR')} km</div>
-        </div>
-        <div class="fuel-pro-kpi k-purple">
-          <div class="fuel-pro-kpi-label">TL/km</div>
-          <div class="fuel-pro-kpi-value">${lpg.avgTlPerKm > 0 ? lpg.avgTlPerKm.toFixed(2) : '—'}</div>
-          <div class="fuel-pro-kpi-sub">${benzin.count > 0 ? benzin.count + ' benzin dolum' : 'sadece LPG'}</div>
-        </div>
-      </div>
-    `;
+    // Global KM
+    const kms = allItems.map(i => Number(i._km) || 0).filter(k => k > 0);
+    const maxKm = kms.length > 0 ? Math.max(...kms) : 0;
+    const minKm = kms.length > 0 ? Math.min(...kms) : 0;
+    const totalKm = lpg.totalKm || (maxKm > 0 && minKm > 0 ? maxKm - minKm : 0);
 
-    // ═══ MODE TOGGLE ═══
-    const modeHTML = `
-      <div class="fuel-pro-mode-toggle">
-        <button class="mode-btn ${mode === 'lpg' ? 'active' : ''}" onclick="App.toggleFuelMode('lpg')">
-          <i class="fas fa-fire"></i>
-          <span>LPG</span>
-          ${mode === 'lpg' ? '<span class="mode-badge">AKTİF</span>' : ''}
-        </button>
-        <button class="mode-btn ${mode === 'benzin' ? 'active' : ''}" onclick="App.toggleFuelMode('benzin')">
-          <i class="fas fa-gas-pump"></i>
-          <span>BENZİN</span>
-          ${mode === 'benzin' ? '<span class="mode-badge">AKTİF</span>' : ''}
-        </button>
-      </div>
-    `;
+    // KM monotonic check
+    const sortedByKm = [...allItems].sort((a, b) => (Number(a._km) || 0) - (Number(b._km) || 0));
+    let kmAnomaly = false;
+    for (let i = 1; i < sortedByKm.length; i++) {
+      const kmNow = Number(sortedByKm[i]._km) || 0;
+      const kmPrev = Number(sortedByKm[i-1]._km) || 0;
+      if (kmNow > 0 && kmPrev > 0 && kmNow < kmPrev) {
+        kmAnomaly = true;
+        break;
+      }
+    }
 
-    // ═══ TRANSITIONS (son 5) ═══
+    // Dual fuel hesaplamalar
+    const lpgL100 = lpg.avgL100 || 0;
+    const benzinL100 = totalKm > 0 ? ((benzin.totalLitre || 0) / totalKm) * 100 : 0;
+    const lpgTlPerKm = lpg.avgTlPerKm || 0;
+    const benzinTlPerKm = totalKm > 0 ? ((benzin.totalTL || 0) / totalKm) : 0;
+    const totalCost = (lpg.totalTL || 0) + (benzin.totalTL || 0);
+    const totalTlPerKm = totalKm > 0 ? (totalCost / totalKm) : 0;
+
+    // Sıralı sistem analizi
+    const coldStarts = lpg.count || 0;
+    const warmUpPerStart = 0.3;
+    const warmUpTotal = coldStarts * warmUpPerStart;
+    const trackedBenzin = benzin.totalLitre || 0;
+    const extraBenzin = Math.max(0, trackedBenzin - warmUpTotal);
+    const warmUpCost = warmUpTotal * (benzin.avgFiyat || 0);
+    const coverageRatio = warmUpTotal > 0 ? trackedBenzin / warmUpTotal : 0;
+
+    let coverageState = 'ok';
+    let coverageMessage = '';
+    if (trackedBenzin === 0 && coldStarts > 0) {
+      coverageState = 'warn';
+      coverageMessage = 'Isınma benzin tüketimi kaydedilmemiş. Gerçek tüketim daha yüksek olabilir.';
+    } else if (coverageRatio > 0 && coverageRatio < 0.7) {
+      coverageState = 'warn';
+      coverageMessage = `Kayıtlı benzin ısınma için gerekenden %${Math.round((1 - coverageRatio) * 100)} düşük olabilir.`;
+    } else if (coverageRatio > 1.3) {
+      coverageState = 'info';
+      coverageMessage = `Fazla benzin tüketimi (${extraBenzin.toFixed(1)} L) — yüksek devir/rampa kullanımı olabilir.`;
+    } else if (coverageRatio > 0) {
+      coverageState = 'ok';
+      coverageMessage = 'Isınma tüketimi dengeli takip ediliyor.';
+    }
+
+    // ═══ TRANSITIONS ═══
     const lastTransitions = transitions.slice(-5).reverse();
     const transitionsHTML = lastTransitions.length > 0 ? `
       <div class="fuel-pro-transitions">
@@ -23273,7 +23147,7 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     const monthly = (lpg.monthly || []).slice(-6);
     const monthlyHTML = monthly.length > 0 ? `
       <div class="fuel-pro-monthly">
-        <div class="fuel-pro-section-title"><i class="fas fa-calendar"></i> Aylık Özet</div>
+        <div class="fuel-pro-section-title"><i class="fas fa-calendar"></i> Aylık Özet (LPG)</div>
         <table class="fuel-pro-monthly-table">
           <thead>
             <tr>
@@ -23299,21 +23173,18 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       </div>
     ` : '';
 
-    // ═══ DOLUM GEÇMİŞİ (sayfalı) ═══
-    const allItems = stats.items || [];
+    // ═══ DOLUM GEÇMİŞİ ═══
     const perPage = this._fuelHistoryPerPage || 6;
     const totalPages = Math.max(1, Math.ceil(allItems.length / perPage));
     let currentPage = this._fuelHistoryPage || 1;
     if (currentPage > totalPages) currentPage = totalPages;
     if (currentPage < 1) currentPage = 1;
 
-    // En yeni en üstte
     const sortedAll = [...allItems].sort((a, b) => {
       const da = a.tarih || '';
       const db = b.tarih || '';
       return db.localeCompare(da);
     });
-
     const startIdx = (currentPage - 1) * perPage;
     const pageItems = sortedAll.slice(startIdx, startIdx + perPage);
 
@@ -23343,6 +23214,12 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
                     <span class="h-km">${(i._km || 0).toLocaleString('tr-TR')} km</span>
                     ${l100 > 0 ? `<span class="h-l100">${l100.toFixed(2)} L/100</span>` : ''}
                   </div>
+                  ${(lpgL > 0 && bznL > 0) ? `
+                    <div class="history-item-dual">
+                      <span class="dual-badge lpg">${lpgL.toFixed(1)}L LPG</span>
+                      <span class="dual-badge benzin">${bznL.toFixed(1)}L Benzin</span>
+                    </div>
+                  ` : ''}
                 </div>
                 <div class="history-item-right">
                   <div class="history-item-cost">${Calc.fmt(i._toplamTL || 0)}</div>
@@ -23390,17 +23267,146 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
           <div class="fuel-pro-icon"><i class="fas fa-gas-pump"></i></div>
           <div class="fuel-pro-title-wrap">
             <div class="fuel-pro-title">Akaryakıt Analizi</div>
-            <div class="fuel-pro-subtitle">${stats.count} dolum · ${lpg.count || 0} LPG · ${benzin.count || 0} Benzin</div>
+            <div class="fuel-pro-subtitle">${stats.count} dolum · ${lpg.count || 0} LPG · ${benzin.count || 0} Benzin · ${totalKm.toLocaleString('tr-TR')} km</div>
           </div>
         </div>
         <div class="fuel-pro-body">
-          ${kpiHTML}
-          ${modeHTML}
+
+          <!-- ═══ GLOBAL DURUM ═══ -->
+          <div class="fuel-global-status">
+            <div class="fuel-global-stat">
+              <div class="fuel-global-stat-label">Güncel KM</div>
+              <div class="fuel-global-stat-value">${maxKm.toLocaleString('tr-TR')}</div>
+            </div>
+            <div class="fuel-global-stat">
+              <div class="fuel-global-stat-label">Aktif Mod</div>
+              <div class="fuel-global-stat-value" style="color:${mode === 'lpg' ? '#0369A1' : '#92400E'};">
+                ${mode.toUpperCase()}
+              </div>
+            </div>
+            <div class="fuel-global-stat">
+              <div class="fuel-global-stat-label">Toplam Maliyet</div>
+              <div class="fuel-global-stat-value">${Calc.fmt(totalCost)}</div>
+            </div>
+          </div>
+
+          ${kmAnomaly ? `
+            <div class="fuel-km-warning">
+              <i class="fas fa-exclamation-triangle"></i>
+              <span>KM değerlerinde tutarsızlık tespit edildi. Sıralı olmayan kayıtlar var.</span>
+            </div>
+          ` : ''}
+
+          <!-- ═══ YAKIT KARŞILAŞTIRMA (DUAL) ═══ -->
+          <div class="fuel-pro-section-title">
+            <i class="fas fa-balance-scale"></i>
+            Yakıt Karşılaştırma
+          </div>
+          <div class="fuel-dual-grid">
+            <div class="fuel-type-col">
+              <div class="fuel-type-header lpg-h">
+                <i class="fas fa-fire"></i> LPG
+                <span>${lpg.count || 0} dolum</span>
+              </div>
+              <div class="fuel-type-stat">
+                <div class="fuel-type-stat-label">Toplam Tüketim</div>
+                <div class="fuel-type-stat-value">${(lpg.totalLitre || 0).toFixed(1)}<small>L</small></div>
+              </div>
+              <div class="fuel-type-stat">
+                <div class="fuel-type-stat-label">Toplam Tutar</div>
+                <div class="fuel-type-stat-value">${Calc.fmt(lpg.totalTL || 0)}</div>
+              </div>
+              <div class="fuel-type-stat">
+                <div class="fuel-type-stat-label">Ortalama Tüketim</div>
+                <div class="fuel-type-stat-value">${lpgL100 > 0 ? lpgL100.toFixed(2) : '—'}<small>L/100</small></div>
+              </div>
+              <div class="fuel-type-stat">
+                <div class="fuel-type-stat-label">Maliyet</div>
+                <div class="fuel-type-stat-value">${lpgTlPerKm > 0 ? lpgTlPerKm.toFixed(2) : '—'}<small>₺/km</small></div>
+              </div>
+            </div>
+            <div class="fuel-type-col">
+              <div class="fuel-type-header benzin-h">
+                <i class="fas fa-gas-pump"></i> BENZİN
+                <span>${benzin.count || 0} dolum</span>
+              </div>
+              <div class="fuel-type-stat">
+                <div class="fuel-type-stat-label">Toplam Tüketim</div>
+                <div class="fuel-type-stat-value">${(benzin.totalLitre || 0).toFixed(1)}<small>L</small></div>
+              </div>
+              <div class="fuel-type-stat">
+                <div class="fuel-type-stat-label">Toplam Tutar</div>
+                <div class="fuel-type-stat-value">${Calc.fmt(benzin.totalTL || 0)}</div>
+              </div>
+              <div class="fuel-type-stat">
+                <div class="fuel-type-stat-label">Ortalama Tüketim</div>
+                <div class="fuel-type-stat-value">${benzinL100 > 0 ? benzinL100.toFixed(2) : '—'}<small>L/100</small></div>
+              </div>
+              <div class="fuel-type-stat">
+                <div class="fuel-type-stat-label">Maliyet</div>
+                <div class="fuel-type-stat-value">${benzinTlPerKm > 0 ? benzinTlPerKm.toFixed(2) : '—'}<small>₺/km</small></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══ SIRALI SİSTEM ANALİZİ ═══ -->
+          <div class="seq-system-box">
+            <div class="seq-system-header">
+              <div class="seq-system-icon"><i class="fas fa-cogs"></i></div>
+              <div class="seq-system-title">Sıralı Sistem Analizi</div>
+            </div>
+            <div class="seq-system-desc">
+              LPG'li araçlar sıralı sistemde <strong>ilk 1-2 km benzinle</strong> çalışır. 
+              Motor ısınınca (~40°C) otomatik LPG'ye geçer. Yüksek devir ve rampalarda 
+              bir miktar benzin de enjekte edilebilir.
+            </div>
+            <div class="seq-stats-grid">
+              <div class="seq-stat">
+                <div class="seq-stat-label">Soğuk Başlatma</div>
+                <div class="seq-stat-value">${coldStarts}<small>kez</small></div>
+              </div>
+              <div class="seq-stat">
+                <div class="seq-stat-label">Tahmini Isınma</div>
+                <div class="seq-stat-value">${warmUpTotal.toFixed(1)}<small>L</small></div>
+              </div>
+              <div class="seq-stat">
+                <div class="seq-stat-label">Kayıtlı Benzin</div>
+                <div class="seq-stat-value">${trackedBenzin.toFixed(1)}<small>L</small></div>
+              </div>
+              <div class="seq-stat">
+                <div class="seq-stat-label">Isınma Maliyeti</div>
+                <div class="seq-stat-value">${Calc.fmt(warmUpCost)}</div>
+              </div>
+            </div>
+            ${coverageMessage ? `
+              <div class="seq-coverage ${coverageState}">
+                <i class="fas fa-${coverageState === 'ok' ? 'check-circle' : coverageState === 'warn' ? 'exclamation-triangle' : 'info-circle'}"></i>
+                <span>${coverageMessage}</span>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- ═══ MOD DEĞİŞTİR ═══ -->
+          <div class="fuel-pro-mode-toggle">
+            <button class="mode-btn ${mode === 'lpg' ? 'active' : ''}" onclick="App.toggleFuelMode('lpg')">
+              <i class="fas fa-fire"></i>
+              <span>LPG</span>
+              ${mode === 'lpg' ? '<span class="mode-badge">AKTİF</span>' : ''}
+            </button>
+            <button class="mode-btn ${mode === 'benzin' ? 'active' : ''}" onclick="App.toggleFuelMode('benzin')">
+              <i class="fas fa-gas-pump"></i>
+              <span>BENZİN</span>
+              ${mode === 'benzin' ? '<span class="mode-badge">AKTİF</span>' : ''}
+            </button>
+          </div>
+
           ${transitionsHTML}
+
           <div class="fuel-pro-chart-wrap">
             <div class="fuel-pro-chart-title">📈 LPG Tüketim Trendi</div>
             <canvas id="fuelAnalysisChart"></canvas>
           </div>
+
           ${monthlyHTML}
           ${historyHTML}
           ${actionsHTML}
@@ -23416,71 +23422,9 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
           App._renderFuelTrendChart(stats.items);
         }
       } catch (e) {
-        console.warn('[FuelPro v3] Chart:', e);
+        console.warn('[FuelPro v4] Chart:', e);
       }
     });
   };
-
-  // ═══════════════════════════════════════════════════════════════
-  // 4. OVERRIDE — Yakıt Özeti kartını kaldır
-  // ═══════════════════════════════════════════════════════════════
-  App._renderFuelSummaryCard = function() {
-    return '<!-- fuel summary removed v3 -->';
-  };
-
-  // ═══════════════════════════════════════════════════════════════
-  // 5. OVERRIDE — loadPage (Arşiv sil, Araçlar ekle)
-  // ═══════════════════════════════════════════════════════════════
-  const _origLoadPage = App.loadPage;
-  App.loadPage = async function(name) {
-    await _origLoadPage.call(this, name);
-
-    // ARŞİV: paneli kaldır
-    if (name === 'arsiv') {
-      setTimeout(() => {
-        const el = document.getElementById('fuelAnalysisCard');
-        if (el) el.remove();
-      }, 150);
-    }
-
-    // ARAÇLAR: kartı ekle + render et
-    if (name === 'araclar') {
-      let attempts = 0;
-      const interval = setInterval(() => {
-        attempts++;
-        const view = document.getElementById('view');
-        if (!view) return;
-
-        // Spinner hâlâ dönüyorsa bekle
-        if (view.querySelector('.spinner-wrap')) {
-          if (attempts > 30) clearInterval(interval);
-          return;
-        }
-
-        let card = document.getElementById('fuelAnalysisCard');
-        if (!card) {
-          card = document.createElement('div');
-          card.id = 'fuelAnalysisCard';
-          view.appendChild(card);
-        }
-
-        try {
-          App.renderFuelAnalysis();
-        } catch (e) {
-          console.warn('[FuelPro v3] render:', e);
-        }
-
-        clearInterval(interval);
-      }, 100);
-
-      setTimeout(() => clearInterval(interval), 3500);
-    }
-  };
-
-  App._fuelPanelV3 = true;
-  console.log('%c✅ Fuel Panel v3 aktif — Mode toggle + Transitions + Pagination', 'color:#047857;font-weight:bold');
-})();
-</script>
-
 </body>
 </html>
