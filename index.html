@@ -4897,11 +4897,250 @@ input[type="month"].form-input,
 }
 .task-filters-compact::-webkit-scrollbar { display: none; }
 
+
+/* ═══════════════════════════════════════════════════════════════
+   🔐 ŞİFRE KİLİT EKRANI
+   ═══════════════════════════════════════════════════════════════ */
+#lock-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: linear-gradient(160deg, #0A1F44 0%, #0F2A5C 50%, #081B3E 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  padding-top: calc(20px + env(safe-area-inset-top));
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  opacity: 1;
+  transition: opacity .4s ease;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+}
+#lock-screen::before {
+  content: '';
+  position: absolute;
+  top: -20%; right: -20%;
+  width: 320px; height: 320px;
+  background: radial-gradient(circle, rgba(74,123,200,.30), transparent 70%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+#lock-screen::after {
+  content: '';
+  position: absolute;
+  bottom: -20%; left: -15%;
+  width: 280px; height: 280px;
+  background: radial-gradient(circle, rgba(16,185,129,.20), transparent 70%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+#lock-screen.unlocking {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lock-container {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: lockIn .5s cubic-bezier(.34,1.4,.64,1);
+}
+@keyframes lockIn {
+  from { opacity: 0; transform: translateY(20px) scale(.95); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.lock-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 20px;
+  background: rgba(255,255,255,.15);
+  border: 1.5px solid rgba(255,255,255,.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  color: #fff;
+  margin-bottom: 20px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.25);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.lock-title {
+  font-family: 'Inter', sans-serif;
+  font-size: 26px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: -.6px;
+  margin-bottom: 6px;
+  text-align: center;
+}
+.lock-subtitle {
+  font-size: 13px;
+  color: rgba(255,255,255,.70);
+  margin-bottom: 28px;
+  text-align: center;
+  font-weight: 500;
+}
+
+/* PIN gösterge noktaları */
+.lock-pin-display {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 32px;
+  justify-content: center;
+  padding: 14px 22px;
+  background: rgba(255,255,255,.08);
+  border-radius: 16px;
+  border: 1px solid rgba(255,255,255,.15);
+  transition: transform .2s ease;
+}
+.lock-pin-display.shake {
+  animation: pinShake .45s cubic-bezier(.36,.07,.19,.97);
+}
+@keyframes pinShake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-6px); }
+  40%, 60% { transform: translateX(6px); }
+}
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.45);
+  background: transparent;
+  transition: all .2s cubic-bezier(.34,1.4,.64,1);
+}
+.pin-dot.filled {
+  background: #fff;
+  border-color: #fff;
+  transform: scale(1.15);
+  box-shadow: 0 0 12px rgba(255,255,255,.5);
+}
+
+/* Keypad */
+.lock-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  width: 100%;
+  max-width: 280px;
+}
+.lock-key {
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255,255,255,.20);
+  background: rgba(255,255,255,.10);
+  color: #fff;
+  font-family: 'Inter', sans-serif;
+  font-size: 24px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all .15s ease;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.lock-key:active {
+  transform: scale(.90);
+  background: rgba(255,255,255,.25);
+}
+.lock-key-empty {
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+  pointer-events: none;
+}
+.lock-key-delete {
+  font-size: 18px;
+  background: transparent;
+  border-color: transparent;
+}
+.lock-key-delete:active {
+  background: rgba(255,255,255,.12);
+}
+
+/* Hata mesajı */
+.lock-error {
+  margin-top: 22px;
+  font-size: 13px;
+  color: #FCA5A5;
+  font-weight: 600;
+  text-align: center;
+  min-height: 18px;
+  opacity: 0;
+  transition: opacity .2s ease;
+  padding: 8px 16px;
+  background: rgba(239,68,68,.18);
+  border-radius: 10px;
+  border: 1px solid rgba(239,68,68,.35);
+}
+.lock-error.visible { opacity: 1; }
+
+/* Küçük ekranlar */
+@media (max-width: 360px) {
+  .lock-keypad { gap: 10px; max-width: 240px; }
+  .lock-key { font-size: 20px; }
+  .lock-title { font-size: 22px; }
+  .lock-icon { width: 62px; height: 62px; font-size: 26px; }
+  .pin-dot { width: 12px; height: 12px; }
+}
 </style>
 
 </head>
 
 <body>
+<!-- ═══════════════════════════════════════════════════════════════
+     🔐 ŞİFRE KİLİT EKRANI — İlk açılışta gösterilir
+     ═══════════════════════════════════════════════════════════════ -->
+<div id="lock-screen" role="dialog" aria-modal="true" aria-label="Şifre Kilidi">
+  <div class="lock-container">
+    <div class="lock-icon">
+      <i class="fas fa-lock"></i>
+    </div>
+    <h1 class="lock-title">EBHA Mani</h1>
+    <p class="lock-subtitle">Devam etmek için şifrenizi girin</p>
+
+    <div class="lock-pin-display" id="lockPinDisplay">
+      <span class="pin-dot"></span>
+      <span class="pin-dot"></span>
+      <span class="pin-dot"></span>
+      <span class="pin-dot"></span>
+    </div>
+
+    <div class="lock-keypad" id="lockKeypad">
+      <button type="button" class="lock-key" data-key="1">1</button>
+      <button type="button" class="lock-key" data-key="2">2</button>
+      <button type="button" class="lock-key" data-key="3">3</button>
+      <button type="button" class="lock-key" data-key="4">4</button>
+      <button type="button" class="lock-key" data-key="5">5</button>
+      <button type="button" class="lock-key" data-key="6">6</button>
+      <button type="button" class="lock-key" data-key="7">7</button>
+      <button type="button" class="lock-key" data-key="8">8</button>
+      <button type="button" class="lock-key" data-key="9">9</button>
+      <button type="button" class="lock-key lock-key-empty" aria-hidden="true"></button>
+      <button type="button" class="lock-key" data-key="0">0</button>
+      <button type="button" class="lock-key lock-key-delete" data-key="del" aria-label="Sil">
+        <i class="fas fa-delete-left"></i>
+      </button>
+    </div>
+
+    <div class="lock-error" id="lockError"></div>
+  </div>
+</div>
 <!-- ═══════════════ HEADER ═══════════════ -->
 <header id="app-header">
   <div class="inner">
@@ -20230,6 +20469,115 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
   }
 
   console.log('[EBHA_Suite] v4.0 hazır — Accounts + TxBridge + FullData aktif');
+})();
+</script>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     🔐 ŞİFRE KİLİT MANTIĞI
+     Şifre: 0302
+     ═══════════════════════════════════════════════════════════════ -->
+<script>
+(function() {
+  'use strict';
+
+  // ⚙️ AYARLAR
+  const CORRECT_PIN   = '0302';
+  const STORAGE_KEY   = 'ebha_unlocked_v1';
+  const REMEMBER_MODE = 'session'; // 'session' = pencere kapanınca sorar | 'local' = kalıcı hatırla
+
+  const lockScreen = document.getElementById('lock-screen');
+  if (!lockScreen) return;
+
+  // ─── Daha önce açıldıysa direkt geç ───
+  const store = REMEMBER_MODE === 'local' ? localStorage : sessionStorage;
+  if (store.getItem(STORAGE_KEY) === '1') {
+    lockScreen.remove();
+    return;
+  }
+
+  const pinDisplay = document.getElementById('lockPinDisplay');
+  const keypad     = document.getElementById('lockKeypad');
+  const errorEl    = document.getElementById('lockError');
+  const dots       = pinDisplay.querySelectorAll('.pin-dot');
+  let currentPin   = '';
+
+  // Sayfa kaydırmayı kilitle
+  document.body.style.overflow = 'hidden';
+
+  // ─── Noktaları güncelle ───
+  function updateDisplay() {
+    dots.forEach(function(dot, i) {
+      dot.classList.toggle('filled', i < currentPin.length);
+    });
+  }
+
+  // ─── Hata göster ───
+  function showError(msg) {
+    errorEl.textContent = msg;
+    errorEl.classList.add('visible');
+    pinDisplay.classList.add('shake');
+    setTimeout(function() { pinDisplay.classList.remove('shake'); }, 500);
+    setTimeout(function() { errorEl.classList.remove('visible'); }, 2200);
+  }
+
+  // ─── Şifreyi kontrol et ───
+  function checkPin() {
+    if (currentPin === CORRECT_PIN) {
+      store.setItem(STORAGE_KEY, '1');
+      lockScreen.classList.add('unlocking');
+      // Kısa bir bekleme + kapanış
+      setTimeout(function() {
+        lockScreen.remove();
+        document.body.style.overflow = '';
+        // 🔓 Kilit açıldı event'i (opsiyonel kullanım için)
+        document.dispatchEvent(new CustomEvent('app:unlocked'));
+      }, 420);
+    } else {
+      showError('Hatalı şifre. Tekrar deneyin.');
+      currentPin = '';
+      updateDisplay();
+    }
+  }
+
+  // ─── Rakam basma ───
+  function pushDigit(d) {
+    if (currentPin.length >= 4) return;
+    currentPin += d;
+    updateDisplay();
+    if (currentPin.length === 4) {
+      setTimeout(checkPin, 180);
+    }
+  }
+
+  // ─── Silme ───
+  function popDigit() {
+    if (currentPin.length === 0) return;
+    currentPin = currentPin.slice(0, -1);
+    updateDisplay();
+  }
+
+  // ─── Keypad tıklama ───
+  keypad.addEventListener('click', function(e) {
+    const btn = e.target.closest('.lock-key');
+    if (!btn) return;
+    const key = btn.dataset.key;
+    if (!key) return;
+    if (key === 'del') popDigit();
+    else pushDigit(key);
+  });
+
+  // ─── Fiziksel klavye desteği (masaüstü) ───
+  document.addEventListener('keydown', function(e) {
+    if (!document.getElementById('lock-screen')) return;
+    if (e.key >= '0' && e.key <= '9') {
+      pushDigit(e.key);
+    } else if (e.key === 'Backspace') {
+      popDigit();
+    } else if (e.key === 'Enter' && currentPin.length === 4) {
+      checkPin();
+    }
+  });
+
 })();
 </script>
 </body>
