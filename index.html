@@ -24447,13 +24447,15 @@ App.toggleFuelMode = async function(targetMode) {
     }
   };
 
-  App.importFuelStatsJSON = async function(file) {
+App.importFuelStatsJSON = async function(file) {
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
       if (!data || typeof data !== 'object') throw new Error('Geçersiz JSON dosyası');
 
       let restored = 0;
+
+      // 1. Klasik yedek formatı (storage)
       if (data.storage && typeof data.storage === 'object') {
         for (const [k, v] of Object.entries(data.storage)) {
           if ((k === 'fuel_mode' || k === 'fuel_transitions' || /^ebha_fuel_/i.test(k)) && typeof v === 'string') {
@@ -24463,36 +24465,101 @@ App.toggleFuelMode = async function(targetMode) {
         }
       }
 
-      if (Array.isArray(data.transitions)) {
-        this._fuelTransitions = data.transitions;
-        localStorage.setItem('fuel_transitions', JSON.stringify(data.transitions));
-      } else {
-        const tRaw = localStorage.getItem('fuel_transitions');
-        this._fuelTransitions = tRaw ? JSON.parse(tRaw) : [];
+      // 2. Geçiş geçmişi (transitions veya fuel_transitions)
+      const transitions = Array.isArray(data.fuel_transitions)
+        ? data.fuel_transitions
+        : (Array.isArray(data.transitions) ? data.transitions : null);
+
+      if (transitions) {
+        this._fuelTransitions = transitions;
+        localStorage.setItem('fuel_transitions', JSON.stringify(transitions));
+        restored++;
       }
 
-      if (typeof data.mode === 'string' && data.mode) {
-        this._fuelCurrentMode = data.mode;
-        localStorage.setItem('fuel_mode', data.mode);
-      } else {
-        this._fuelCurrentMode = localStorage.getItem('fuel_mode') || 'lpg';
+      // 3. Aktif mod (fuel_mode veya mode)
+      const nextMode = (typeof data.fuel_mode === 'string' && data.fuel_mode)
+        ? data.fuel_mode
+        : ((typeof data.mode === 'string' && data.mode) ? data.mode : null);
+
+      if (nextMode) {
+        this._fuelCurrentMode = nextMode;
+        localStorage.setItem('fuel_mode', nextMode);
+        restored++;
       }
 
-      if (restored === 0 && !Array.isArray(data.transitions)) {
+      // 4. Test/analiz JSON formatı (stats.items veya items)
+      const importedItems = Array.isArray(data.stats?.items)
+        ? data.stats.items
+        : (Array.isArray(data.items) ? data.items : null);
+
+      if (importedItems && importedItems.length > 0) {
+        this._importedFuelItems = importedItems;
+        this._importedFuelStats = data.stats || null;
+        localStorage.setItem('ebha_fuel_imported_items', JSON.stringify(importedItems));
+        restored += importedItems.length;
+
+        // Calc.fuelStats() bu veriyi okumuyorsa geçici override ile paneli besle
+        if (typeof Calc !== 'undefined' && !this._fuelStatsPatched) {
+          const origFuelStats = Calc.fuelStats.bind(Calc);
+          Calc.fuelStats = () => {
+            const base = origFuelStats();
+            if (base && base.count > 0) return base;
+            const items = App._importedFuelItems || [];
+            if (!items.length) return base;
+            if (App._importedFuelStats && Array.isArray(App._importedFuelStats.items)) {
+              return App._importedFuelStats;
+            }
+            return { count: items.length, items, lpg: data.stats?.lpg || {}, benzin: data.stats?.benzin || {} };
+          };
+          this._fuelStatsPatched = true;
+        }
+      }
+
+      if (restored === 0) {
         throw new Error('JSON içinde akaryakıt verisi bulunamadı');
       }
 
-      this._fuelHistoryPage = 1;
+this._fuelHistoryPage = 1;
       if (typeof this.renderFuelAnalysis === 'function') this.renderFuelAnalysis();
-      if (typeof showToast === 'function') showToast('✅ Akaryakıt JSON yedeği yüklendi');
+      if (typeof showToast === 'function') showToast(`✅ Akaryakıt JSON yüklendi (${importedItems?.length || restored} kayıt/alan)`);
     } catch (err) {
       console.error('[FuelJSON Import]', err);
       if (typeof Swal !== 'undefined') {
         Swal.fire({ icon: 'error', title: 'JSON İçe Aktarma Hatası', text: err.message || 'Dosya yüklenemedi' });
       }
     }
-  };
-  App._fuelPanelV4Complete = true;
+  }; // <-- importFuelStatsJSON burada bitiyor
+
+  // Reload sonrası içe aktarılmış veriyi geri yükle
+  try {
+    const impRaw = localStorage.getItem('ebha_fuel_imported_items');
+    if (impRaw && !Array.isArray(App._importedFuelItems)) {
+      const parsed = JSON.parse(impRaw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        App._importedFuelItems = parsed;
+      }
+    }
+  } catch (e) {}
+
+  if (typeof Calc !== 'undefined' && !App._fuelStatsPatched) {
+    const origFuelStats = Calc.fuelStats.bind(Calc);
+    Calc.fuelStats = () => {
+      const items = App._importedFuelItems || [];
+      if (items.length > 0) {
+        const s = App._importedFuelStats || {};
+        return {
+          count: s.count || items.length,
+          items,
+          lpg: s.lpg || {},
+          benzin: s.benzin || {}
+        };
+      }
+      return origFuelStats();
+    };
+    App._fuelStatsPatched = true;
+  }
+
+  App._fuelPanelV4Complete = true; // <-- en altta kalacak
   console.log('%c✅ Fuel Panel v4 KOMPLE aktif — CSS + render + toggle + pagination + loadPage', 'color:#047857;font-weight:bold');
 
   // Araçlar sayfasındaysak hemen yenile
