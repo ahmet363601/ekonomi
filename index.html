@@ -15793,6 +15793,8 @@ const stores = ['gelirler','giderler','borcalacaklar','kategoriler','limitler','
 
 
 
+
+
 async exportToPDF() {
     if (typeof window.jspdf === 'undefined') {
       showToast('❌ PDF motoru yüklenemedi. İnternet bağlantınızı kontrol edin.');
@@ -15801,6 +15803,7 @@ async exportToPDF() {
     const rStart = this._raporStart;
     const rEnd   = this._raporEnd;
     const yearNum = dayjs().year();
+    const prevYear = yearNum - 1;
     const yearStart = `${yearNum}-01-01`;
     const yearEnd   = `${yearNum}-12-31`;
     const raporNo = `EBHA-${yearNum}${dayjs().format('MMDD-HHmm')}`;
@@ -15808,7 +15811,7 @@ async exportToPDF() {
 
     Swal.fire({
       title: 'PDF hazırlanıyor...',
-      html: 'Banka ekstresi tarzı kapsamlı rapor oluşturuluyor<br><small style="color:#7B8A9E;">Bu birkaç saniye sürebilir</small>',
+      html: 'Profesyonel finansal rapor oluşturuluyor<br><small style="color:#7B8A9E;">Derin analizler hesaplanıyor</small>',
       allowOutsideClick: false,
       didOpen: () => Swal.showLoading()
     });
@@ -15819,42 +15822,90 @@ async exportToPDF() {
       const W = doc.internal.pageSize.getWidth();
       const H = doc.internal.pageSize.getHeight();
       const M = 14;
-
       const hasUni = await _loadPdfFonts(doc);
       const FONT = hasUni ? 'Roboto' : 'helvetica';
 
       // ═══════════════════════════════════════════════════════════════
-      // VERİLER
+      // İSTATİSTİK HELPER'LARI
       // ═══════════════════════════════════════════════════════════════
+      const safeDiv = (a, b) => (b === 0 || !b) ? 0 : a / b;
+      const mean = (arr) => arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 0;
+      const median = (arr) => {
+        if (!arr.length) return 0;
+        const s = [...arr].sort((a, b) => a - b);
+        const m = Math.floor(s.length / 2);
+        return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+      };
+      const stdDev = (arr) => {
+        if (arr.length < 2) return 0;
+        const m = mean(arr);
+        return Math.sqrt(arr.reduce((s, v) => s + Math.pow(v - m, 2), 0) / (arr.length - 1));
+      };
+      const cv = (arr) => { const m = mean(arr); return m === 0 ? 0 : (stdDev(arr) / Math.abs(m)) * 100; };
+      const hhi = (values) => {
+        const total = values.reduce((s, v) => s + v, 0);
+        if (!total) return 0;
+        return values.reduce((s, v) => s + Math.pow((v / total) * 100, 2), 0);
+      };
+      const pareto = (values, threshold = 80) => {
+        const total = values.reduce((s, v) => s + v, 0);
+        if (!total) return { count: 0, percent: 0 };
+        const s = [...values].sort((a, b) => b - a);
+        let cum = 0, cnt = 0;
+        for (const v of s) { cum += v; cnt++; if ((cum / total) * 100 >= threshold) break; }
+        return { count: cnt, percent: (cum / total) * 100 };
+      };
+      const linearReg = (values) => {
+        const n = values.length;
+        if (n < 2) return { a: values[0] || 0, b: 0 };
+        const sx = (n * (n - 1)) / 2;
+        const sy = values.reduce((s, v) => s + v, 0);
+        const sxy = values.reduce((s, v, i) => s + v * i, 0);
+        const sx2 = (n * (n - 1) * (2 * n - 1)) / 6;
+        const denom = n * sx2 - sx * sx;
+        if (denom === 0) return { a: sy / n, b: 0 };
+        const b = (n * sxy - sx * sy) / denom;
+        const a = (sy - b * sx) / n;
+        return { a, b };
+      };
+      const zScore = (v, m, s) => s === 0 ? 0 : (v - m) / s;
+      const fmtPct = (v, dec = 1) => `${(Number(v) || 0).toFixed(dec)}%`;
+      const fmtSigned = (v) => (v >= 0 ? '+' : '') + Calc.fmt(v);
+
+      // ═══════════════════════════════════════════════════════════════
+      // VERİ HAZIRLIĞI
+      // ═══════════════════════════════════════════════════════════════
+      const allGelir = Calc._allGelirler();
+      const allGider = Calc._allGiderler();
+
       // Yıl verileri
       const yilGelir = Calc._toplamGelirTum({ start: yearStart, end: yearEnd });
       const yilGider = Calc._toplamGiderTum({ start: yearStart, end: yearEnd });
-      const yilNet   = yilGelir - yilGider;
-      const yilTasarruf = yilGelir > 0 ? ((yilGelir - yilGider) / yilGelir) * 100 : 0;
-      const yilGelirTx  = Calc._allGelirler().filter(g => g.tarih >= yearStart && g.tarih <= yearEnd);
-      const yilGiderTx  = Calc._allGiderler().filter(g => g.tarih >= yearStart && g.tarih <= yearEnd);
+      const yilNet = yilGelir - yilGider;
+      const yilTasarruf = safeDiv(yilGelir - yilGider, yilGelir) * 100;
+      const yilGelirTx = allGelir.filter(g => g.tarih >= yearStart && g.tarih <= yearEnd);
+      const yilGiderTx = allGider.filter(g => g.tarih >= yearStart && g.tarih <= yearEnd);
       const yilIslem = yilGelirTx.length + yilGiderTx.length;
       const yilAylik = Calc.aylikTrendBetween(yearStart, yearEnd, 12);
 
       // Dönem verileri
-      const gelirlerFiltre = Calc._allGelirler().filter(g => g.tarih >= rStart && g.tarih <= rEnd)
-        .sort((a, b) => (a.tarih || '').localeCompare(b.tarih || ''));
-      const giderlerFiltre = Calc._allGiderler().filter(g => g.tarih >= rStart && g.tarih <= rEnd)
-        .sort((a, b) => (a.tarih || '').localeCompare(b.tarih || ''));
+      const gelirlerFiltre = allGelir.filter(g => g.tarih >= rStart && g.tarih <= rEnd).sort((a, b) => (a.tarih || '').localeCompare(b.tarih || ''));
+      const giderlerFiltre = allGider.filter(g => g.tarih >= rStart && g.tarih <= rEnd).sort((a, b) => (a.tarih || '').localeCompare(b.tarih || ''));
       const gelirT = Calc._toplamGelirTum({ start: rStart, end: rEnd });
       const giderT = Calc._toplamGiderTum({ start: rStart, end: rEnd });
       const bakiye = gelirT - giderT;
-      const alacakT_pdf = Calc.aktifBorcAlacak('alacak');
-      const borcT       = Calc.aktifBorcAlacak('borc');
-      const netBT_pdf   = alacakT_pdf - borcT;
+      const alacakT = Calc.aktifBorcAlacak('alacak');
+      const borcT = Calc.aktifBorcAlacak('borc');
+      const netBT = alacakT - borcT;
       const gunFark = Math.max(1, dayjs(rEnd).diff(dayjs(rStart), 'day') + 1);
-      const avgGun = giderT / gunFark;
-      const tasarrufOrani = gelirT > 0 ? ((gelirT - giderT) / gelirT) * 100 : 0;
+      const avgGunGider = giderT / gunFark;
+      const avgGunGelir = gelirT / gunFark;
+      const tasarrufOrani = safeDiv(gelirT - giderT, gelirT) * 100;
+      const giderOrani = safeDiv(giderT, gelirT) * 100;
 
       // Kategoriler
       const katG = Calc._kategoriGiderlerTum({ start: rStart, end: rEnd });
       const sortedKat = Object.entries(katG).sort((a, b) => b[1] - a[1]).slice(0, 10);
-
       const katGelirMap = {};
       gelirlerFiltre.forEach(tx => {
         const k = tx.kategori || 'Diğer';
@@ -15862,19 +15913,168 @@ async exportToPDF() {
       });
       const sortedKatGelir = Object.entries(katGelirMap).sort((a, b) => b[1] - a[1]).slice(0, 8);
 
-      // Aylık ortalama (öneri için)
-      const buAyIndex = dayjs(rEnd).month();
-      const oncekiAyTrend = yilAylik.slice(0, buAyIndex).filter(t => (t.gelir + t.gider) > 0);
-      const oncekiOrtGider = oncekiAyTrend.length > 0
-        ? oncekiAyTrend.reduce((s, t) => s + (t.gider || 0), 0) / oncekiAyTrend.length
-        : giderT;
-      const oncekiOrtGelir = oncekiAyTrend.length > 0
-        ? oncekiAyTrend.reduce((s, t) => s + (t.gelir || 0), 0) / oncekiAyTrend.length
-        : gelirT;
+      // ═══ İSTATİSTİKSEL HESAPLAMALAR ═══
+      const gelirArr = gelirlerFiltre.map(x => Number(x.miktar) || 0);
+      const giderArr = giderlerFiltre.map(x => Number(x.miktar) || 0);
+      const giderMean = mean(giderArr);
+      const giderMedian = median(giderArr);
+      const giderStd = stdDev(giderArr);
+      const giderCV = cv(giderArr);
+      const gelirMean = mean(gelirArr);
+      const gelirMedian = median(gelirArr);
+      const gelirStd = stdDev(gelirArr);
+      const gelirCV = cv(gelirArr);
+      const giderMax = giderArr.length ? Math.max(...giderArr) : 0;
+      const giderMin = giderArr.length ? Math.min(...giderArr) : 0;
+      const gelirMax = gelirArr.length ? Math.max(...gelirArr) : 0;
+      const gelirMin = gelirArr.length ? Math.min(...gelirArr) : 0;
 
-      // ═══════════════════════════════════════════════════════════════
-      // YARDIMCILAR
-      // ═══════════════════════════════════════════════════════════════
+      // Aylık seriler
+      const aylikGelirArr = yilAylik.map(m => m.gelir || 0).filter(v => v > 0);
+      const aylikGiderArr = yilAylik.map(m => m.gider || 0).filter(v => v > 0);
+      const aylikGelirCV = cv(aylikGelirArr);
+      const aylikGiderCV = cv(aylikGiderArr);
+
+      // ═══ KONSANTRASYON ═══
+      const katValues = sortedKat.map(([, v]) => v);
+      const hhiGider = hhi(katValues);
+      const pareto80 = pareto(katValues, 80);
+      const gelirValues = sortedKatGelir.map(([, v]) => v);
+      const hhiGelir = hhi(gelirValues);
+
+      // ═══ SABİT / DEĞİŞKEN SINIFLANDIRMA ═══
+      const sabitKatSet = new Set(['Kira', 'Elektrik', 'Su', 'Doğalgaz', 'İnternet', 'Telefon', 'Sigorta', 'Aidat', 'Fatura', 'Abonelik', 'Teknoloji / Dijital Abonelikler']);
+      const zorunluKatSet = new Set(['Kira', 'Market', 'Market Alışverişi', 'Elektrik', 'Su', 'Doğalgaz', 'İnternet', 'Telefon', 'Sağlık', 'Sigorta', 'Akaryakıt', 'Ulaşım', 'Otopark / HGS / Ceza']);
+      let sabitToplam = 0, degiskenToplam = 0, zorunluToplam = 0, keyfiToplam = 0;
+      giderlerFiltre.forEach(tx => {
+        const k = tx.kategori || 'Diğer';
+        const v = Number(tx.miktar) || 0;
+        if (sabitKatSet.has(k)) sabitToplam += v; else degiskenToplam += v;
+        if (zorunluKatSet.has(k)) zorunluToplam += v; else keyfiToplam += v;
+      });
+      const sabitOran = safeDiv(sabitToplam, giderT) * 100;
+      const zorunluOran = safeDiv(zorunluToplam, giderT) * 100;
+
+      // ═══ YILLIK KARŞILAŞTIRMA (YoY) ═══
+      const curMonths = dayjs(rEnd).month() + 1;
+      const curYearJan = `${yearNum}-01-01`;
+      const curYearCut = `${yearNum}-${String(curMonths).padStart(2, '0')}-${String(dayjs(rEnd).date()).padStart(2, '0')}`;
+      const prevYearJan = `${prevYear}-01-01`;
+      const prevYearCut = `${prevYear}-${String(curMonths).padStart(2, '0')}-${String(dayjs(rEnd).date()).padStart(2, '0')}`;
+      const curYilGelir = Calc._toplamGelirTum({ start: curYearJan, end: curYearCut });
+      const curYilGider = Calc._toplamGiderTum({ start: curYearJan, end: curYearCut });
+      const prevYilGelir = Calc._toplamGelirTum({ start: prevYearJan, end: prevYearCut });
+      const prevYilGider = Calc._toplamGiderTum({ start: prevYearJan, end: prevYearCut });
+      const yoyGelir = prevYilGelir > 0 ? ((curYilGelir - prevYilGelir) / prevYilGelir) * 100 : 0;
+      const yoyGider = prevYilGider > 0 ? ((curYilGider - prevYilGider) / prevYilGider) * 100 : 0;
+      const hasYoY = prevYilGelir > 0 || prevYilGider > 0;
+
+      // ═══ AYKIRI DEĞER (Z-SCORE) ═══
+      const giderOutliers = giderArr.length >= 3
+        ? giderlerFiltre.map((tx, i) => ({
+            tx,
+            z: zScore(Number(tx.miktar) || 0, giderMean, giderStd)
+          })).filter(o => Math.abs(o.z) >= 2).sort((a, b) => Math.abs(b.z) - Math.abs(a.z))
+        : [];
+
+      // ═══ TAHMİN / FORECAST ═══
+      const gelirReg = linearReg(aylikGelirArr.slice(-6));
+      const giderReg = linearReg(aylikGiderArr.slice(-6));
+      const projGelir = Math.max(0, gelirReg.a + gelirReg.b * (aylikGelirArr.slice(-6).length));
+      const projGider = Math.max(0, giderReg.a + giderReg.b * (aylikGiderArr.slice(-6).length));
+      const aylikOrtGelir = mean(aylikGelirArr);
+      const aylikOrtGider = mean(aylikGiderArr);
+      const yilSonuTahminGelir = aylikOrtGelir * 12;
+      const yilSonuTahminGider = aylikOrtGider * 12;
+      const kalanAy = 12 - curMonths;
+      const yilSonuNet = yilNet + (projGelir - projGider) * kalanAy;
+
+      // ═══ HAFTANIN GÜNÜ VE AY İÇİ PATERN ═══
+      const gunler = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+      const gunDagilim = [0, 0, 0, 0, 0, 0, 0];
+      const ayIciDilim = [0, 0, 0]; // 1-10, 11-20, 21-31
+      giderlerFiltre.forEach(tx => {
+        const d = dayjs(tx.tarih);
+        if (d.isValid()) {
+          gunDagilim[d.day()] += Number(tx.miktar) || 0;
+          const dayNum = d.date();
+          if (dayNum <= 10) ayIciDilim[0] += Number(tx.miktar) || 0;
+          else if (dayNum <= 20) ayIciDilim[1] += Number(tx.miktar) || 0;
+          else ayIciDilim[2] += Number(tx.miktar) || 0;
+        }
+      });
+      const enYogunGun = gunDagilim.indexOf(Math.max(...gunDagilim));
+      const enYogunGunAd = gunler[enYogunGun];
+      const enYogunDilim = ayIciDilim.indexOf(Math.max(...ayIciDilim));
+      const dilimAdlari = ['1-10', '11-20', '21-31'];
+
+      // ═══ BORÇ YAŞLANDIRMA ═══
+      const bugun = dayjs();
+      const borcYas = { '0-30': 0, '31-90': 0, '91-180': 0, '180+': 0 };
+      state.borcalacaklar.filter(x => !x.odendiMi).forEach(b => {
+        const g = dayjs(b.tarih);
+        if (!g.isValid()) return;
+        const gun = bugun.diff(g, 'day');
+        const val = Number(b.miktar) || 0;
+        const birim = b.birim || 'tl';
+        const fiyat = Calc.birimFiyat(birim);
+        const tlVal = birim === 'tl' ? val : val * fiyat;
+        if (gun <= 30) borcYas['0-30'] += tlVal;
+        else if (gun <= 90) borcYas['31-90'] += tlVal;
+        else if (gun <= 180) borcYas['91-180'] += tlVal;
+        else borcYas['180+'] += tlVal;
+      });
+
+      // ═══ FİNANSAL SAĞLIK SKORU ═══
+      const borcToIncome = safeDiv(borcT, yilGelir) * 100;
+      let sScore = 0, dScore = 0, gScore = 0, cScore = 0;
+
+      // 1. Tasarruf (25)
+      if (yilTasarruf >= 30) sScore = 25;
+      else if (yilTasarruf >= 20) sScore = 20;
+      else if (yilTasarruf >= 10) sScore = 15;
+      else if (yilTasarruf >= 0) sScore = 8;
+
+      // 2. Borç Yönetimi (25)
+      if (borcToIncome === 0) dScore = 25;
+      else if (borcToIncome < 20) dScore = 20;
+      else if (borcToIncome < 50) dScore = 15;
+      else if (borcToIncome < 100) dScore = 8;
+
+      // 3. Gelir İstikrarı (25)
+      if (aylikGelirCV < 15) gScore = 25;
+      else if (aylikGelirCV < 30) gScore = 20;
+      else if (aylikGelirCV < 50) gScore = 12;
+      else gScore = 5;
+
+      // 4. Gider Kontrolü (25)
+      if (giderOrani < 50) cScore = 25;
+      else if (giderOrani < 70) cScore = 20;
+      else if (giderOrani < 90) cScore = 12;
+      else cScore = 5;
+
+      const healthScore = sScore + dScore + gScore + cScore;
+      let healthGrade = 'F', healthColor = [220, 38, 38];
+      if (healthScore >= 85) { healthGrade = 'A+'; healthColor = [5, 150, 105]; }
+      else if (healthScore >= 75) { healthGrade = 'A'; healthColor = [5, 150, 105]; }
+      else if (healthScore >= 65) { healthGrade = 'B+'; healthColor = [37, 99, 235]; }
+      else if (healthScore >= 55) { healthGrade = 'B'; healthColor = [37, 99, 235]; }
+      else if (healthScore >= 45) { healthGrade = 'C+'; healthColor = [217, 119, 6]; }
+      else if (healthScore >= 35) { healthGrade = 'C'; healthColor = [217, 119, 6]; }
+      else if (healthScore >= 25) { healthGrade = 'D'; healthColor = [185, 28, 28]; }
+
+      // ═══ ACİL FON KARŞILAMA ═══
+      const aylikGiderOrt = aylikOrtGider || giderT;
+      const birikim = Math.max(0, yilNet);
+      const acilFonAy = aylikGiderOrt > 0 ? birikim / aylikGiderOrt : 0;
+
+      // ═══ BAŞABAŞ ANALİZİ ═══
+      const basabasGelir = aylikGiderOrt;
+      const gercekGelir = aylikOrtGelir;
+      const basabasFark = gercekGelir - basabasGelir;
+
+      // ═══ SAYFA YARDIMCILARI ═══
+      let pageNum = 1;
       const drawPageHeader = (title, subtitle) => {
         doc.setFillColor(15, 42, 92);
         doc.rect(0, 0, W, 14, 'F');
@@ -15890,124 +16090,429 @@ async exportToPDF() {
         }
       };
 
-      // ═══════════════════════════════════════════════════════════════
-      // SAYFA 1 — KAPAK + YIL ÖZETİ
-      // ═══════════════════════════════════════════════════════════════
-      doc.setFillColor(15, 42, 92);
-      doc.rect(0, 0, W, 60, 'F');
-      doc.setFillColor(30, 64, 175);
-      doc.rect(0, 40, W, 20, 'F');
-      doc.setFillColor(59, 130, 246);
-      doc.circle(W - 18, 14, 34, 'F');
-      doc.setFillColor(15, 42, 92);
-      doc.circle(W - 18, 14, 26, 'F');
-      doc.setFillColor(5, 150, 105);
-      doc.circle(W - 18, 14, 13, 'F');
+      const drawPageFooter = () => {
+        const y = H - 8;
+        doc.setDrawColor(221, 227, 236);
+        doc.setLineWidth(0.15);
+        doc.line(M, y - 2, W - M, y - 2);
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(148, 163, 184);
+        _txt(doc, `EBHA Mani · Profesyonel Finansal Rapor · ${raporNo}`, M, y);
+        _txt(doc, `Sayfa ${pageNum}`, W - M, y, { align: 'right' }, hasUni);
+      };
 
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 1 — KAPAK + SAĞLIK SKORU + EXECUTIVE SUMMARY
+      // ═══════════════════════════════════════════════════════════════
+      doc.setFillColor(15, 42, 92);
+      doc.rect(0, 0, W, 62, 'F');
+      doc.setFillColor(30, 64, 175);
+      doc.rect(0, 42, W, 20, 'F');
+      doc.setFillColor(59, 130, 246);
+      doc.circle(W - 20, 14, 36, 'F');
+      doc.setFillColor(15, 42, 92);
+      doc.circle(W - 20, 14, 27, 'F');
+      doc.setFillColor(5, 150, 105);
+      doc.circle(W - 20, 14, 14, 'F');
       doc.setFont(FONT, 'bold');
       doc.setFontSize(16);
       doc.setTextColor(255, 255, 255);
-      _txt(doc, 'E', W - 18, 17, { align: 'center' }, hasUni);
+      _txt(doc, 'E', W - 20, 17.5, { align: 'center' }, hasUni);
 
       doc.setFont(FONT, 'bold');
-      doc.setFontSize(26);
+      doc.setFontSize(24);
       doc.setTextColor(255, 255, 255);
       _txt(doc, 'EBHA MANİ', M, 22, null, hasUni);
-
       doc.setFont(FONT, 'normal');
-      doc.setFontSize(12);
+      doc.setFontSize(11);
       doc.setTextColor(219, 234, 254);
-      _txt(doc, 'Aylık Finansal Ekstre', M, 32, null, hasUni);
-
+      _txt(doc, 'Profesyonel Finansal Analiz Raporu', M, 32, null, hasUni);
       doc.setFont(FONT, 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(219, 234, 254);
-      _txt(doc, `Rapor Tarihi: ${dayjs().format('DD MMMM YYYY')} · ${dayjs().format('HH:mm')}`, M, 46, null, hasUni);
+      doc.setFontSize(8.5);
+      doc.setTextColor(180, 200, 230);
+      _txt(doc, `Rapor Tarihi: ${dayjs().format('DD MMMM YYYY · HH:mm')}`, M, 46, null, hasUni);
       _txt(doc, `Rapor No: ${raporNo}`, M, 53, null, hasUni);
 
       let y = 68;
 
-      // Aktif dönem bandı
+      // Dönem bandı
       doc.setFillColor(247, 248, 250);
       doc.roundedRect(M, y, W - 2 * M, 15, 2, 2, 'F');
       doc.setFillColor(37, 99, 235);
       doc.rect(M, y, 2.5, 15, 'F');
       doc.setFont(FONT, 'bold');
-      doc.setFontSize(11);
+      doc.setFontSize(10);
       doc.setTextColor(15, 42, 92);
       _txt(doc, `DÖNEM: ${dayjs(rStart).format('DD MMM YYYY')} → ${dayjs(rEnd).format('DD MMM YYYY')}`, M + 6, y + 6, null, hasUni);
       doc.setFont(FONT, 'normal');
-      doc.setFontSize(8.5);
+      doc.setFontSize(8);
       doc.setTextColor(123, 138, 158);
-      _txt(doc, `${periodLabel} · ${gunFark} gün · ${gelirlerFiltre.length + giderlerFiltre.length} işlem`, M + 6, y + 11.5, null, hasUni);
-      y += 22;
+      _txt(doc, `${gunFark} gün · ${gelirlerFiltre.length + giderlerFiltre.length} işlem · ${periodLabel}`, M + 6, y + 11, null, hasUni);
+      y += 20;
 
-      // ═══ YIL ÖZETİ ═══
-      _baslik(doc, `${yearNum} YILI GENEL DURUM`, y, hasUni, FONT);
-      y += 10;
+      // ═══ BÜYÜK SAĞLIK SKORU KUTUSU ═══
+      const hsH = 55;
+      _roundRect(doc, M, y, W - 2 * M, hsH, 3, [247, 248, 250], [221, 227, 236]);
+
+      // Sol taraf: büyük puan
+      doc.setFillColor(...healthColor);
+      doc.circle(M + 30, y + hsH / 2, 18, 'F');
+      doc.setFillColor(255, 255, 255);
+      doc.circle(M + 30, y + hsH / 2, 15, 'F');
+      doc.setFillColor(...healthColor);
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(20);
+      doc.setTextColor(...healthColor);
+      _txt(doc, String(healthScore), M + 30, y + hsH / 2 + 2, { align: 'center' }, hasUni);
+      doc.setFontSize(7);
+      doc.setTextColor(123, 138, 158);
+      _txt(doc, '/100', M + 30, y + hsH / 2 + 8, { align: 'center' }, hasUni);
+
+      // Orta: başlık + harf notu
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(15, 42, 92);
+      _txt(doc, 'FİNANSAL SAĞLIK SKORU', M + 54, y + 10, null, hasUni);
+      doc.setFillColor(...healthColor);
+      doc.roundedRect(M + 54, y + 14, 26, 12, 2, 2, 'F');
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(255, 255, 255);
+      _txt(doc, healthGrade, M + 67, y + 22, { align: 'center' }, hasUni);
+
+      // Sağ taraf: 4 boyut
+      const dimX = M + 92;
+      const dimW = W - M - dimX - 4;
+      const dims = [
+        { label: 'Tasarruf', val: sScore, max: 25, color: [5, 150, 105] },
+        { label: 'Borç Yönetimi', val: dScore, max: 25, color: [37, 99, 235] },
+        { label: 'Gelir İstikrarı', val: gScore, max: 25, color: [124, 58, 237] },
+        { label: 'Gider Kontrolü', val: cScore, max: 25, color: [217, 119, 6] }
+      ];
+      dims.forEach((d, i) => {
+        const dy = y + 8 + i * 11;
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(61, 74, 92);
+        _txt(doc, d.label, dimX, dy, null, hasUni);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(...d.color);
+        _txt(doc, `${d.val}/${d.max}`, W - M - 4, dy, { align: 'right' }, hasUni);
+        _bar(doc, dimX, dy + 1.5, dimW, 2.5, d.val / d.max, d.color);
+      });
+
+      y += hsH + 8;
+
+      // ═══ EXECUTIVE SUMMARY — 8 KPI ═══
+      _baslik(doc, 'YÖNETİCİ ÖZETİ', y, hasUni, FONT);
+      y += 9;
 
       const cw4 = (W - 2 * M - 9) / 4;
-      const ch4 = 24;
-      _kart(doc, M, y, cw4, ch4, { label: 'Yıllık Gelir', value: Calc.fmt(yilGelir), accent: [5,150,105] }, hasUni, FONT);
-      _kart(doc, M + cw4 + 3, y, cw4, ch4, { label: 'Yıllık Gider', value: Calc.fmt(yilGider), accent: [220,38,38] }, hasUni, FONT);
-      _kart(doc, M + (cw4+3)*2, y, cw4, ch4, { label: 'Yıllık Net', value: Calc.fmt(yilNet), accent: yilNet >= 0 ? [37,99,235] : [185,28,28] }, hasUni, FONT);
-      _kart(doc, M + (cw4+3)*3, y, cw4, ch4, { label: 'Yıllık Tasarruf', value: `%${yilTasarruf.toFixed(1)}`, accent: yilTasarruf >= 20 ? [5,150,105] : (yilTasarruf > 0 ? [217,119,6] : [185,28,28]) }, hasUni, FONT);
-      y += ch4 + 6;
+      const ch4 = 22;
+      _kart(doc, M, y, cw4, ch4, { label: 'Dönem Geliri', value: Calc.fmt(gelirT), accent: [5, 150, 105] }, hasUni, FONT);
+      _kart(doc, M + cw4 + 3, y, cw4, ch4, { label: 'Dönem Gideri', value: Calc.fmt(giderT), accent: [220, 38, 38] }, hasUni, FONT);
+      _kart(doc, M + (cw4 + 3) * 2, y, cw4, ch4, { label: 'Net Bakiye', value: Calc.fmt(bakiye), accent: bakiye >= 0 ? [37, 99, 235] : [185, 28, 28] }, hasUni, FONT);
+      _kart(doc, M + (cw4 + 3) * 3, y, cw4, ch4, { label: 'Tasarruf Oranı', value: fmtPct(tasarrufOrani), accent: tasarrufOrani >= 20 ? [5, 150, 105] : (tasarrufOrani > 0 ? [217, 119, 6] : [185, 28, 28]) }, hasUni, FONT);
+      y += ch4 + 4;
 
-      _kart(doc, M, y, cw4, ch4, { label: 'Yıllık İşlem', value: String(yilIslem), accent: [37,99,235] }, hasUni, FONT);
-      _kart(doc, M + cw4 + 3, y, cw4, ch4, { label: 'Ort. Aylık Gelir', value: Calc.fmt(yilGelir / 12), accent: [5,150,105] }, hasUni, FONT);
-      _kart(doc, M + (cw4+3)*2, y, cw4, ch4, { label: 'Ort. Aylık Gider', value: Calc.fmt(yilGider / 12), accent: [217,119,6] }, hasUni, FONT);
-      _kart(doc, M + (cw4+3)*3, y, cw4, ch4, { label: 'Net Borç/Alacak', value: Calc.fmt(netBT_pdf), accent: netBT_pdf >= 0 ? [5,150,105] : [146,64,14] }, hasUni, FONT);
+      _kart(doc, M, y, cw4, ch4, { label: 'İşlem', value: String(gelirlerFiltre.length + giderlerFiltre.length), accent: [37, 99, 235] }, hasUni, FONT);
+      _kart(doc, M + cw4 + 3, y, cw4, ch4, { label: 'Gün. Ort. Gider', value: Calc.fmt(avgGunGider), accent: [217, 119, 6] }, hasUni, FONT);
+      _kart(doc, M + (cw4 + 3) * 2, y, cw4, ch4, { label: 'Aktif Borç', value: Calc.fmt(borcT), accent: [185, 28, 28] }, hasUni, FONT);
+      _kart(doc, M + (cw4 + 3) * 3, y, cw4, ch4, { label: 'Net B/A', value: Calc.fmt(netBT), accent: netBT >= 0 ? [5, 150, 105] : [146, 64, 14] }, hasUni, FONT);
       y += ch4 + 10;
 
-      // Yıl trend grafiği
-      if (typeof Chart !== 'undefined' && y < H - 70) {
-        try {
-          if (yilAylik && yilAylik.length > 0) {
-            const yearLineData = {
-              labels: yilAylik.map(t => t.label),
-              datasets: [
-                { label: 'Gelir', data: yilAylik.map(t => t.gelir), borderColor: '#059669', backgroundColor: 'rgba(5,150,105,.15)', borderWidth: 2, fill: true, tension: 0.3 },
-                { label: 'Gider', data: yilAylik.map(t => t.gider), borderColor: '#DC2626', backgroundColor: 'rgba(220,38,38,.15)', borderWidth: 2, fill: true, tension: 0.3 }
-              ]
-            };
-            const yearLineB64 = await _renderChartToBase64('line', yearLineData, {
-              plugins: { legend: { position: 'top', labels: { font: { size: 11 }, boxWidth: 14 } } },
-              scales: { y: { ticks: { callback: v => 'TL ' + v.toLocaleString('tr-TR') }, grid: { color: 'rgba(148,163,184,.15)' } }, x: { grid: { display: false } } }
-            });
-            if (yearLineB64) {
-              _baslik(doc, `${yearNum} YILI AYLIK TREND`, y, hasUni, FONT);
-              y += 6;
-              doc.addImage(yearLineB64, 'PNG', M, y, W - 2 * M, 55);
-              y += 60;
-            }
-          }
-        } catch (e) {
-          console.warn('[PDF] Yıl trend hatası:', e);
-        }
+      // ═══ ÖNE ÇIKAN BULGULAR ═══
+      _baslik(doc, 'ÖNE ÇIKAN BULGULAR', y, hasUni, FONT);
+      y += 9;
+
+      const findings = [];
+      // 1. Tasarruf durumu
+      if (tasarrufOrani >= 20) findings.push({ icon: '✓', color: [5, 150, 105], text: `Bu dönem gelirinizin %${tasarrufOrani.toFixed(0)}'ini tasarruf ettiniz. Sağlıklı bölgedesiniz.` });
+      else if (tasarrufOrani >= 0) findings.push({ icon: '⚠', color: [217, 119, 6], text: `Tasarruf oranınız %${tasarrufOrani.toFixed(0)} ile düşük. Giderleri gözden geçirmeniz önerilir.` });
+      else findings.push({ icon: '✗', color: [220, 38, 38], text: `Bu dönem gelirinizden ${Calc.fmt(Math.abs(bakiye))} fazla harcadınız. Acil bütçe planı gerekli.` });
+
+      // 2. Kategori konsantrasyonu
+      if (pareto80.count > 0 && sortedKat.length > 0) {
+        findings.push({ icon: '●', color: [37, 99, 235], text: `Giderlerinizin %80'i sadece ${pareto80.count} kategoride toplanıyor. Bu kategorilere odaklanın.` });
       }
 
+      // 3. En büyük gider
+      if (sortedKat.length > 0) {
+        const topK = sortedKat[0];
+        const topPct = safeDiv(topK[1], giderT) * 100;
+        findings.push({ icon: '★', color: [124, 58, 237], text: `En büyük gider kategoriniz "${topK[0]}" (${Calc.fmt(topK[1])}, %${topPct.toFixed(0)}).` });
+      }
+
+      // 4. Borç durumu
+      if (borcT > 0) {
+        findings.push({ icon: '▲', color: [185, 28, 28], text: `Aktif borcunuz ${Calc.fmt(borcT)}. Aylık gelirinizin %${safeDiv(borcT, aylikOrtGelir).toFixed(0)}'ine eşit.` });
+      } else {
+        findings.push({ icon: '✓', color: [5, 150, 105], text: `Aktif borcunuz bulunmuyor. Bu finansal açıdan güçlü bir konumdur.` });
+      }
+
+      // 5. YoY büyüme
+      if (hasYoY) {
+        const yon = yoyGelir >= 0 ? 'arttı' : 'azaldı';
+        findings.push({ icon: yoyGelir >= 0 ? '▲' : '▼', color: yoyGelir >= 0 ? [5, 150, 105] : [220, 38, 38], text: `Geliriniz geçen yılın aynı dönemine göre %${Math.abs(yoyGelir).toFixed(0)} ${yon}.` });
+      }
+
+      // Bulguları çiz
+      findings.slice(0, 5).forEach((f, i) => {
+        if (y > H - 40) return;
+        _roundRect(doc, M, y, W - 2 * M, 11, 2, [252, 253, 255], [226, 232, 240]);
+        // İkon dairesi
+        doc.setFillColor(...f.color);
+        doc.circle(M + 6, y + 5.5, 3.5, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, f.icon, M + 6, y + 7, { align: 'center' }, hasUni);
+        // Metin
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(61, 74, 92);
+        const lines = doc.splitTextToSize(f.text, W - 2 * M - 18);
+        lines.slice(0, 2).forEach((line, idx) => {
+          _txt(doc, line, M + 12, y + 6.5 + idx * 3.8, null, hasUni);
+        });
+        y += 13;
+      });
+
+      drawPageFooter();
+
       // ═══════════════════════════════════════════════════════════════
-      // SAYFA 2+ — DÖNEM EKSTRESİ (GELİRLER)
+      // SAYFA 2 — YILLIK ÖZET + İSTATİSTİKLER + YOY
       // ═══════════════════════════════════════════════════════════════
       doc.addPage();
-      drawPageHeader('EBHA MANİ · Dönem Ekstresi — GELİRLER', periodLabel);
+      pageNum++;
+      drawPageHeader(`${yearNum} YILI GENEL DURUM`, periodLabel);
+      y = 22;
+
+      _baslik(doc, `${yearNum} YILI PERFORMANSI`, y, hasUni, FONT);
+      y += 10;
+
+      _kart(doc, M, y, cw4, ch4, { label: 'Yıllık Gelir', value: Calc.fmt(yilGelir), accent: [5, 150, 105] }, hasUni, FONT);
+      _kart(doc, M + cw4 + 3, y, cw4, ch4, { label: 'Yıllık Gider', value: Calc.fmt(yilGider), accent: [220, 38, 38] }, hasUni, FONT);
+      _kart(doc, M + (cw4 + 3) * 2, y, cw4, ch4, { label: 'Yıllık Net', value: Calc.fmt(yilNet), accent: yilNet >= 0 ? [37, 99, 235] : [185, 28, 28] }, hasUni, FONT);
+      _kart(doc, M + (cw4 + 3) * 3, y, cw4, ch4, { label: 'Tasarruf', value: fmtPct(yilTasarruf), accent: yilTasarruf >= 20 ? [5, 150, 105] : (yilTasarruf > 0 ? [217, 119, 6] : [185, 28, 28]) }, hasUni, FONT);
+      y += ch4 + 4;
+
+      _kart(doc, M, y, cw4, ch4, { label: 'İşlem', value: String(yilIslem), accent: [37, 99, 235] }, hasUni, FONT);
+      _kart(doc, M + cw4 + 3, y, cw4, ch4, { label: 'Ort. Aylık Gelir', value: Calc.fmt(aylikOrtGelir), accent: [5, 150, 105] }, hasUni, FONT);
+      _kart(doc, M + (cw4 + 3) * 2, y, cw4, ch4, { label: 'Ort. Aylık Gider', value: Calc.fmt(aylikOrtGider), accent: [217, 119, 6] }, hasUni, FONT);
+      _kart(doc, M + (cw4 + 3) * 3, y, cw4, ch4, { label: 'Acil Fon', value: `${acilFonAy.toFixed(1)} ay`, accent: acilFonAy >= 3 ? [5, 150, 105] : [217, 119, 6] }, hasUni, FONT);
+      y += ch4 + 10;
+
+      // ═══ YILLIK TREND GRAFİĞİ ═══
+      if (yilAylik && yilAylik.length > 0 && typeof Chart !== 'undefined' && y < H - 70) {
+        try {
+          const lineData = {
+            labels: yilAylik.map(t => t.label),
+            datasets: [
+              { label: 'Gelir', data: yilAylik.map(t => t.gelir), borderColor: '#059669', backgroundColor: 'rgba(5,150,105,.15)', borderWidth: 2, fill: true, tension: 0.3 },
+              { label: 'Gider', data: yilAylik.map(t => t.gider), borderColor: '#DC2626', backgroundColor: 'rgba(220,38,38,.15)', borderWidth: 2, fill: true, tension: 0.3 }
+            ]
+          };
+          const chart64 = await _renderChartToBase64('line', lineData, {
+            plugins: { legend: { position: 'top', labels: { font: { size: 11 }, boxWidth: 14 } } },
+            scales: { y: { ticks: { callback: v => 'TL ' + v.toLocaleString('tr-TR') }, grid: { color: 'rgba(148,163,184,.15)' } }, x: { grid: { display: false } } }
+          });
+          if (chart64) {
+            _baslik(doc, `${yearNum} AYLIK TREND`, y, hasUni, FONT);
+            y += 6;
+            doc.addImage(chart64, 'PNG', M, y, W - 2 * M, 55);
+            y += 60;
+          }
+        } catch (e) { console.warn('[PDF] Trend hatası:', e); }
+      }
+
+      // ═══ ÇEYREK BAZLI ANALİZ ═══
+      if (y < H - 50) {
+        _baslik(doc, 'ÇEYREK BAZLI ANALİZ', y, hasUni, FONT);
+        y += 8;
+        const quarters = [
+          { name: 'Q1 (Oca-Mar)', months: [0, 1, 2] },
+          { name: 'Q2 (Nis-Haz)', months: [3, 4, 5] },
+          { name: 'Q3 (Tem-Eyl)', months: [6, 7, 8] },
+          { name: 'Q4 (Eki-Ara)', months: [9, 10, 11] }
+        ];
+        // Table header
+        doc.setFillColor(248, 250, 252);
+        doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, 'ÇEYREK', M + 3, y, null, hasUni);
+        _txt(doc, 'GELİR', M + 48, y, null, hasUni);
+        _txt(doc, 'GİDER', M + 92, y, null, hasUni);
+        _txt(doc, 'NET', M + 132, y, null, hasUni);
+        _txt(doc, 'TASARRUF', W - M - 3, y, { align: 'right' }, hasUni);
+        y += 5;
+
+        quarters.forEach((q, idx) => {
+          if (y > H - 20) return;
+          let qGelir = 0, qGider = 0;
+          q.months.forEach(mi => {
+            if (yilAylik[mi]) {
+              qGelir += yilAylik[mi].gelir || 0;
+              qGider += yilAylik[mi].gider || 0;
+            }
+          });
+          const qNet = qGelir - qGider;
+          const qTas = safeDiv(qNet, qGelir) * 100;
+          if (idx % 2 === 0) {
+            doc.setFillColor(252, 253, 255);
+            doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
+          }
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(8.5);
+          doc.setTextColor(15, 23, 42);
+          _txt(doc, q.name, M + 3, y, null, hasUni);
+          doc.setTextColor(5, 150, 105);
+          _txt(doc, Calc.fmt(qGelir), M + 48, y, null, hasUni);
+          doc.setTextColor(220, 38, 38);
+          _txt(doc, Calc.fmt(qGider), M + 92, y, null, hasUni);
+          doc.setFont(FONT, 'bold');
+          doc.setTextColor(...(qNet >= 0 ? [37, 99, 235] : [220, 38, 38]));
+          _txt(doc, Calc.fmt(qNet), M + 132, y, null, hasUni);
+          doc.setTextColor(...(qTas >= 20 ? [5, 150, 105] : qTas >= 0 ? [217, 119, 6] : [220, 38, 38]));
+          _txt(doc, fmtPct(qTas), W - M - 3, y, { align: 'right' }, hasUni);
+          doc.setFont(FONT, 'normal');
+          y += 6.5;
+        });
+        y += 8;
+      }
+
+      // ═══ YILLIK KARŞILAŞTIRMA (YoY) ═══
+      if (hasYoY && y < H - 55) {
+        _baslik(doc, 'YILLIK KARŞILAŞTIRMA (YoY)', y, hasUni, FONT);
+        y += 8;
+
+        doc.setFillColor(248, 250, 252);
+        doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, 'DÖNEM', M + 3, y, null, hasUni);
+        _txt(doc, 'GELİR', M + 52, y, { align: 'right' }, hasUni);
+        _txt(doc, 'GİDER', M + 100, y, { align: 'right' }, hasUni);
+        _txt(doc, 'NET', W - M - 3, y, { align: 'right' }, hasUni);
+        y += 5;
+
+        // 2025
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(15, 23, 42);
+        _txt(doc, `${prevYear} (İlk ${curMonths} ay)`, M + 3, y, null, hasUni);
+        doc.setTextColor(5, 150, 105);
+        _txt(doc, Calc.fmt(prevYilGelir), M + 52, y, { align: 'right' }, hasUni);
+        doc.setTextColor(220, 38, 38);
+        _txt(doc, Calc.fmt(prevYilGider), M + 100, y, { align: 'right' }, hasUni);
+        doc.setFont(FONT, 'bold');
+        doc.setTextColor(...(prevYilGelir - prevYilGider >= 0 ? [37, 99, 235] : [220, 38, 38]));
+        _txt(doc, Calc.fmt(prevYilGelir - prevYilGider), W - M - 3, y, { align: 'right' }, hasUni);
+        y += 6;
+
+        // 2026
+        doc.setFillColor(252, 253, 255);
+        doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
+        doc.setFont(FONT, 'normal');
+        doc.setTextColor(15, 23, 42);
+        _txt(doc, `${yearNum} (İlk ${curMonths} ay)`, M + 3, y, null, hasUni);
+        doc.setTextColor(5, 150, 105);
+        _txt(doc, Calc.fmt(curYilGelir), M + 52, y, { align: 'right' }, hasUni);
+        doc.setTextColor(220, 38, 38);
+        _txt(doc, Calc.fmt(curYilGider), M + 100, y, { align: 'right' }, hasUni);
+        doc.setFont(FONT, 'bold');
+        doc.setTextColor(...(curYilGelir - curYilGider >= 0 ? [37, 99, 235] : [220, 38, 38]));
+        _txt(doc, Calc.fmt(curYilGelir - curYilGider), W - M - 3, y, { align: 'right' }, hasUni);
+        y += 6.5;
+
+        // Değişim
+        doc.setFillColor(240, 245, 252);
+        doc.rect(M, y - 4, W - 2 * M, 8, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(37, 99, 235);
+        _txt(doc, 'DEĞİŞİM (YoY)', M + 3, y + 1, null, hasUni);
+        doc.setTextColor(...(yoyGelir >= 0 ? [5, 150, 105] : [220, 38, 38]));
+        _txt(doc, `${yoyGelir >= 0 ? '▲' : '▼'} ${Math.abs(yoyGelir).toFixed(1)}%`, M + 52, y + 1, { align: 'right' }, hasUni);
+        doc.setTextColor(...(yoyGider >= 0 ? [220, 38, 38] : [5, 150, 105]));
+        _txt(doc, `${yoyGider >= 0 ? '▲' : '▼'} ${Math.abs(yoyGider).toFixed(1)}%`, M + 100, y + 1, { align: 'right' }, hasUni);
+        y += 10;
+      }
+
+      // ═══ TANIMLAYICI İSTATİSTİKLER ═══
+      if (giderArr.length > 0 && y < H - 65) {
+        _baslik(doc, 'TANIMLAYICI İSTATİSTİKLER (GİDER)', y, hasUni, FONT);
+        y += 8;
+
+        doc.setFillColor(248, 250, 252);
+        doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, 'METRİK', M + 3, y, null, hasUni);
+        _txt(doc, 'GİDER', M + 75, y, { align: 'right' }, hasUni);
+        _txt(doc, 'GELİR', W - M - 3, y, { align: 'right' }, hasUni);
+        y += 5;
+
+        const stats = [
+          { label: 'Ortalama (Mean)', g: giderMean, i: gelirMean },
+          { label: 'Medyan (Median)', g: giderMedian, i: gelirMedian },
+          { label: 'Std Sapma (σ)', g: giderStd, i: gelirStd },
+          { label: 'Varyasyon (CV %)', g: giderCV, i: gelirCV, isPct: true },
+          { label: 'Minimum', g: giderMin, i: gelirMin },
+          { label: 'Maksimum', g: giderMax, i: gelirMax }
+        ];
+        stats.forEach((s, idx) => {
+          if (idx % 2 === 0) {
+            doc.setFillColor(252, 253, 255);
+            doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
+          }
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(8.5);
+          doc.setTextColor(61, 74, 92);
+          _txt(doc, s.label, M + 3, y, null, hasUni);
+          doc.setFont(FONT, 'bold');
+          doc.setTextColor(220, 38, 38);
+          _txt(doc, s.isPct ? fmtPct(s.g, 1) : Calc.fmt(s.g), M + 75, y, { align: 'right' }, hasUni);
+          doc.setTextColor(5, 150, 105);
+          _txt(doc, s.isPct ? fmtPct(s.i, 1) : Calc.fmt(s.i), W - M - 3, y, { align: 'right' }, hasUni);
+          y += 6.5;
+        });
+        y += 6;
+      }
+
+      drawPageFooter();
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 3 — GELİR ANALİZİ + KALEM KALEM
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawPageHeader('GELİR ANALİZİ', periodLabel);
       y = 22;
 
       _baslik(doc, `GELİR KALEMLERİ (${gelirlerFiltre.length} işlem)`, y, hasUni, FONT);
-      y += 10;
+      y += 8;
 
-      // Gelir tablosu başlık
-      doc.setFillColor(5, 150, 105);
-      doc.rect(M, y - 4, W - 2 * M, 7, 'F');
-      doc.setFont(FONT, 'bold');
-      doc.setFontSize(7.5);
-      doc.setTextColor(255, 255, 255);
-      _txt(doc, 'TARİH', M + 3, y + 0.5, null, hasUni);
-      _txt(doc, 'KATEGORİ', M + 24, y + 0.5, null, hasUni);
-      _txt(doc, 'AÇIKLAMA', M + 68, y + 0.5, null, hasUni);
-      _txt(doc, 'TUTAR', W - M - 3, y + 0.5, { align: 'right' }, hasUni);
-      y += 7;
+      // Gelir tablo başlığı
+      const gelirTableHeader = () => {
+        doc.setFillColor(5, 150, 105);
+        doc.rect(M, y - 4, W - 2 * M, 7, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, 'TARİH', M + 3, y + 0.5, null, hasUni);
+        _txt(doc, 'KATEGORİ', M + 28, y + 0.5, null, hasUni);
+        _txt(doc, 'AÇIKLAMA', M + 70, y + 0.5, null, hasUni);
+        _txt(doc, 'TUTAR', W - M - 3, y + 0.5, { align: 'right' }, hasUni);
+        y += 7;
+      };
+      gelirTableHeader();
 
       if (gelirlerFiltre.length === 0) {
         doc.setFont(FONT, 'italic');
@@ -16017,20 +16522,13 @@ async exportToPDF() {
         y += 10;
       } else {
         gelirlerFiltre.forEach((item, idx) => {
-          if (y > H - 20) {
+          if (y > H - 25) {
+            drawPageFooter();
             doc.addPage();
-            drawPageHeader('EBHA MANİ · Dönem Ekstresi — GELİRLER (devam)', periodLabel);
+            pageNum++;
+            drawPageHeader('GELİR ANALİZİ (devam)', periodLabel);
             y = 22;
-            doc.setFillColor(5, 150, 105);
-            doc.rect(M, y - 4, W - 2 * M, 7, 'F');
-            doc.setFont(FONT, 'bold');
-            doc.setFontSize(7.5);
-            doc.setTextColor(255, 255, 255);
-            _txt(doc, 'TARİH', M + 3, y + 0.5, null, hasUni);
-            _txt(doc, 'KATEGORİ', M + 24, y + 0.5, null, hasUni);
-            _txt(doc, 'AÇIKLAMA', M + 68, y + 0.5, null, hasUni);
-            _txt(doc, 'TUTAR', W - M - 3, y + 0.5, { align: 'right' }, hasUni);
-            y += 7;
+            gelirTableHeader();
           }
           if (idx % 2 === 0) {
             doc.setFillColor(248, 252, 250);
@@ -16041,9 +16539,9 @@ async exportToPDF() {
           doc.setTextColor(71, 85, 105);
           _txt(doc, (item.tarih || '').substring(0, 10), M + 3, y, null, hasUni);
           doc.setTextColor(15, 23, 42);
-          _txt(doc, String(item.kategori || '—').substring(0, 20), M + 24, y, null, hasUni);
+          _txt(doc, String(item.kategori || '—').substring(0, 20), M + 28, y, null, hasUni);
           doc.setTextColor(100, 116, 139);
-          _txt(doc, String(item.aciklama || '—').substring(0, 38), M + 68, y, null, hasUni);
+          _txt(doc, String(item.aciklama || '—').substring(0, 38), M + 70, y, null, hasUni);
           doc.setFont(FONT, 'bold');
           doc.setTextColor(5, 150, 105);
           _txt(doc, '+' + Calc.fmt(item.miktar), W - M - 3, y, { align: 'right' }, hasUni);
@@ -16051,38 +16549,110 @@ async exportToPDF() {
         });
       }
 
-      // Gelir toplam
-      y += 2;
-      doc.setFillColor(5, 150, 105);
-      doc.roundedRect(M, y, W - 2 * M, 10, 2, 2, 'F');
-      doc.setFont(FONT, 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(255, 255, 255);
-      _txt(doc, 'DÖNEM TOPLAM GELİR', M + 4, y + 6.5, null, hasUni);
-      _txt(doc, Calc.fmt(gelirT), W - M - 4, y + 6.5, { align: 'right' }, hasUni);
-      y += 14;
+      y += 3;
+      if (y < H - 15) {
+        doc.setFillColor(5, 150, 105);
+        doc.roundedRect(M, y, W - 2 * M, 10, 2, 2, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(10);
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, 'DÖNEM TOPLAM GELİR', M + 4, y + 6.5, null, hasUni);
+        _txt(doc, Calc.fmt(gelirT), W - M - 4, y + 6.5, { align: 'right' }, hasUni);
+        y += 14;
+      }
+
+      // ═══ GELİR KONSANTRASYON ANALİZİ ═══
+      if (sortedKatGelir.length > 0 && y < H - 50) {
+        _baslik(doc, 'GELİR KAYNAK ANALİZİ', y, hasUni, FONT);
+        y += 8;
+
+        // HHI + CV özet kutuları
+        const boxW = (W - 2 * M - 6) / 3;
+        _roundRect(doc, M, y, boxW, 20, 2, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'KONSANTRASYON (HHI)', M + 3, y + 6, null, hasUni);
+        doc.setFontSize(14);
+        doc.setTextColor(...(hhiGelir > 2500 ? [220, 38, 38] : hhiGelir > 1500 ? [217, 119, 6] : [5, 150, 105]));
+        _txt(doc, String(Math.round(hhiGelir)), M + 3, y + 15, null, hasUni);
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, hhiGelir > 2500 ? 'Yüksek' : hhiGelir > 1500 ? 'Orta' : 'İyi dağılım', M + 3, y + 18.5, null, hasUni);
+
+        _roundRect(doc, M + boxW + 3, y, boxW, 20, 2, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'GELİR İSTİKRARI (CV)', M + boxW + 6, y + 6, null, hasUni);
+        doc.setFontSize(14);
+        doc.setTextColor(...(gelirCV < 30 ? [5, 150, 105] : gelirCV < 50 ? [217, 119, 6] : [220, 38, 38]));
+        _txt(doc, fmtPct(gelirCV, 1), M + boxW + 6, y + 15, null, hasUni);
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, gelirCV < 30 ? 'İstikrarlı' : gelirCV < 50 ? 'Orta' : 'Değişken', M + boxW + 6, y + 18.5, null, hasUni);
+
+        _roundRect(doc, M + (boxW + 3) * 2, y, boxW, 20, 2, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'KAYNAK ÇEŞİTLİLİĞİ', M + (boxW + 3) * 2 + 3, y + 6, null, hasUni);
+        doc.setFontSize(14);
+        doc.setTextColor(37, 99, 235);
+        _txt(doc, String(sortedKatGelir.length), M + (boxW + 3) * 2 + 3, y + 15, null, hasUni);
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'farklı gelir kaynağı', M + (boxW + 3) * 2 + 3, y + 18.5, null, hasUni);
+        y += 24;
+
+        // Gelir kategorileri
+        const maxKatG = sortedKatGelir[0][1];
+        sortedKatGelir.forEach(([kat, val], i) => {
+          if (y > H - 30) { drawPageFooter(); doc.addPage(); pageNum++; drawPageHeader('GELİR ANALİZİ (devam)', periodLabel); y = 22; }
+          const yuzde = safeDiv(val, gelirT) * 100;
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(9);
+          doc.setTextColor(15, 23, 42);
+          _txt(doc, String(kat).substring(0, 18), M, y + 3, null, hasUni);
+          doc.setTextColor(123, 138, 158);
+          doc.setFontSize(7.5);
+          _txt(doc, fmtPct(yuzde), M + 55, y + 3, null, hasUni);
+          _bar(doc, M + 70, y - 1, W - M - 70 - 30, 3, safeDiv(val, maxKatG), [5, 150, 105]);
+          doc.setFont(FONT, 'bold');
+          doc.setTextColor(5, 150, 105);
+          doc.setFontSize(9);
+          _txt(doc, Calc.fmt(val), W - M, y + 3, { align: 'right' }, hasUni);
+          y += 8;
+        });
+        y += 4;
+      }
+
+      drawPageFooter();
 
       // ═══════════════════════════════════════════════════════════════
-      // SAYFA — DÖNEM EKSTRESİ (GİDERLER)
+      // SAYFA 4 — GİDER ANALİZİ + KALEM KALEM
       // ═══════════════════════════════════════════════════════════════
       doc.addPage();
-      drawPageHeader('EBHA MANİ · Dönem Ekstresi — GİDERLER', periodLabel);
+      pageNum++;
+      drawPageHeader('GİDER ANALİZİ', periodLabel);
       y = 22;
 
       _baslik(doc, `GİDER KALEMLERİ (${giderlerFiltre.length} işlem)`, y, hasUni, FONT);
-      y += 10;
+      y += 8;
 
-      // Gider tablosu başlık
-      doc.setFillColor(220, 38, 38);
-      doc.rect(M, y - 4, W - 2 * M, 7, 'F');
-      doc.setFont(FONT, 'bold');
-      doc.setFontSize(7.5);
-      doc.setTextColor(255, 255, 255);
-      _txt(doc, 'TARİH', M + 3, y + 0.5, null, hasUni);
-      _txt(doc, 'KATEGORİ', M + 24, y + 0.5, null, hasUni);
-      _txt(doc, 'AÇIKLAMA', M + 68, y + 0.5, null, hasUni);
-      _txt(doc, 'TUTAR', W - M - 3, y + 0.5, { align: 'right' }, hasUni);
-      y += 7;
+      const giderTableHeader = () => {
+        doc.setFillColor(220, 38, 38);
+        doc.rect(M, y - 4, W - 2 * M, 7, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, 'TARİH', M + 3, y + 0.5, null, hasUni);
+        _txt(doc, 'KATEGORİ', M + 28, y + 0.5, null, hasUni);
+        _txt(doc, 'AÇIKLAMA', M + 70, y + 0.5, null, hasUni);
+        _txt(doc, 'TUTAR', W - M - 3, y + 0.5, { align: 'right' }, hasUni);
+        y += 7;
+      };
+      giderTableHeader();
 
       if (giderlerFiltre.length === 0) {
         doc.setFont(FONT, 'italic');
@@ -16092,20 +16662,13 @@ async exportToPDF() {
         y += 10;
       } else {
         giderlerFiltre.forEach((item, idx) => {
-          if (y > H - 20) {
+          if (y > H - 25) {
+            drawPageFooter();
             doc.addPage();
-            drawPageHeader('EBHA MANİ · Dönem Ekstresi — GİDERLER (devam)', periodLabel);
+            pageNum++;
+            drawPageHeader('GİDER ANALİZİ (devam)', periodLabel);
             y = 22;
-            doc.setFillColor(220, 38, 38);
-            doc.rect(M, y - 4, W - 2 * M, 7, 'F');
-            doc.setFont(FONT, 'bold');
-            doc.setFontSize(7.5);
-            doc.setTextColor(255, 255, 255);
-            _txt(doc, 'TARİH', M + 3, y + 0.5, null, hasUni);
-            _txt(doc, 'KATEGORİ', M + 24, y + 0.5, null, hasUni);
-            _txt(doc, 'AÇIKLAMA', M + 68, y + 0.5, null, hasUni);
-            _txt(doc, 'TUTAR', W - M - 3, y + 0.5, { align: 'right' }, hasUni);
-            y += 7;
+            giderTableHeader();
           }
           if (idx % 2 === 0) {
             doc.setFillColor(253, 248, 248);
@@ -16116,9 +16679,9 @@ async exportToPDF() {
           doc.setTextColor(71, 85, 105);
           _txt(doc, (item.tarih || '').substring(0, 10), M + 3, y, null, hasUni);
           doc.setTextColor(15, 23, 42);
-          _txt(doc, String(item.kategori || '—').substring(0, 20), M + 24, y, null, hasUni);
+          _txt(doc, String(item.kategori || '—').substring(0, 20), M + 28, y, null, hasUni);
           doc.setTextColor(100, 116, 139);
-          _txt(doc, String(item.aciklama || '—').substring(0, 38), M + 68, y, null, hasUni);
+          _txt(doc, String(item.aciklama || '—').substring(0, 38), M + 70, y, null, hasUni);
           doc.setFont(FONT, 'bold');
           doc.setTextColor(220, 38, 38);
           _txt(doc, '-' + Calc.fmt(item.miktar), W - M - 3, y, { align: 'right' }, hasUni);
@@ -16126,57 +16689,148 @@ async exportToPDF() {
         });
       }
 
-      // Gider toplam
-      y += 2;
-      doc.setFillColor(220, 38, 38);
-      doc.roundedRect(M, y, W - 2 * M, 10, 2, 2, 'F');
-      doc.setFont(FONT, 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(255, 255, 255);
-      _txt(doc, 'DÖNEM TOPLAM GİDER', M + 4, y + 6.5, null, hasUni);
-      _txt(doc, Calc.fmt(giderT), W - M - 4, y + 6.5, { align: 'right' }, hasUni);
-      y += 14;
+      y += 3;
+      if (y < H - 15) {
+        doc.setFillColor(220, 38, 38);
+        doc.roundedRect(M, y, W - 2 * M, 10, 2, 2, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(10);
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, 'DÖNEM TOPLAM GİDER', M + 4, y + 6.5, null, hasUni);
+        _txt(doc, Calc.fmt(giderT), W - M - 4, y + 6.5, { align: 'right' }, hasUni);
+        y += 14;
+      }
+
+      // ═══ SABİT / DEĞİŞKEN ANALİZ ═══
+      if (giderT > 0 && y < H - 60) {
+        _baslik(doc, 'SABİT / DEĞİŞKEN GİDER ANALİZİ', y, hasUni, FONT);
+        y += 8;
+
+        const boxW2 = (W - 2 * M - 6) / 3;
+
+        // Sabit
+        _roundRect(doc, M, y, boxW2, 22, 2, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'SABİT GİDER', M + 3, y + 6, null, hasUni);
+        doc.setFontSize(12);
+        doc.setTextColor(37, 99, 235);
+        _txt(doc, Calc.fmt(sabitToplam), M + 3, y + 14, null, hasUni);
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, fmtPct(sabitOran), M + 3, y + 19, null, hasUni);
+        _bar(doc, M + boxW2 - 22, y + 13, 18, 2, sabitOran / 100, [37, 99, 235]);
+
+        // Değişken
+        _roundRect(doc, M + boxW2 + 3, y, boxW2, 22, 2, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'DEĞİŞKEN GİDER', M + boxW2 + 6, y + 6, null, hasUni);
+        doc.setFontSize(12);
+        doc.setTextColor(217, 119, 6);
+        _txt(doc, Calc.fmt(degiskenToplam), M + boxW2 + 6, y + 14, null, hasUni);
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, fmtPct(100 - sabitOran), M + boxW2 + 6, y + 19, null, hasUni);
+        _bar(doc, M + boxW2 - 19 + boxW2 + 3, y + 13, 18, 2, (100 - sabitOran) / 100, [217, 119, 6]);
+
+        // Zorunlu / Keyfi
+        _roundRect(doc, M + (boxW2 + 3) * 2, y, boxW2, 22, 2, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'ZORUNLU GİDER', M + (boxW2 + 3) * 2 + 3, y + 6, null, hasUni);
+        doc.setFontSize(12);
+        doc.setTextColor(5, 150, 105);
+        _txt(doc, Calc.fmt(zorunluToplam), M + (boxW2 + 3) * 2 + 3, y + 14, null, hasUni);
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, fmtPct(zorunluOran), M + (boxW2 + 3) * 2 + 3, y + 19, null, hasUni);
+        _bar(doc, M + (boxW2 + 3) * 2 + boxW2 - 22, y + 13, 18, 2, zorunluOran / 100, [5, 150, 105]);
+
+        y += 26;
+
+        // Analiz notu
+        const keyfiOran = 100 - zorunluOran;
+        doc.setFont(FONT, 'italic');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, `Keyfi giderleriniz toplam giderin %${keyfiOran.toFixed(0)}'ini oluşturuyor. Bu alanda tasarruf potansiyeli var.`, M, y + 3, null, hasUni);
+        y += 8;
+      }
+
+      drawPageFooter();
 
       // ═══════════════════════════════════════════════════════════════
-      // SAYFA — DÖNEM ANALİZLERİ
+      // SAYFA 5 — KATEGORİ ANALİZİ + PARETO + HHI
       // ═══════════════════════════════════════════════════════════════
       doc.addPage();
-      drawPageHeader('EBHA MANİ · Dönem Analizleri', periodLabel);
+      pageNum++;
+      drawPageHeader('KATEGORİ ANALİZİ', periodLabel);
       y = 22;
 
-      _baslik(doc, 'DÖNEM ÖZETİ', y, hasUni, FONT);
-      y += 10;
+      // Pareto + HHI özeti
+      if (sortedKat.length > 0) {
+        const boxW3 = (W - 2 * M - 6) / 3;
+        _roundRect(doc, M, y, boxW3, 22, 2, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'KONSANTRASYON (HHI)', M + 3, y + 6, null, hasUni);
+        doc.setFontSize(14);
+        doc.setTextColor(...(hhiGider > 2500 ? [220, 38, 38] : hhiGider > 1500 ? [217, 119, 6] : [5, 150, 105]));
+        _txt(doc, String(Math.round(hhiGider)), M + 3, y + 15, null, hasUni);
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, hhiGider > 2500 ? 'Yüksek konsantrasyon' : hhiGider > 1500 ? 'Orta' : 'İyi dağılım', M + 3, y + 19, null, hasUni);
 
-      _kart(doc, M, y, cw4, ch4, { label: 'Dönem Geliri', value: Calc.fmt(gelirT), accent: [5,150,105] }, hasUni, FONT);
-      _kart(doc, M + cw4 + 3, y, cw4, ch4, { label: 'Dönem Gideri', value: Calc.fmt(giderT), accent: [220,38,38] }, hasUni, FONT);
-      _kart(doc, M + (cw4+3)*2, y, cw4, ch4, { label: 'Dönem Net', value: Calc.fmt(bakiye), accent: bakiye >= 0 ? [37,99,235] : [185,28,28] }, hasUni, FONT);
-      _kart(doc, M + (cw4+3)*3, y, cw4, ch4, { label: 'Tasarruf', value: `%${tasarrufOrani.toFixed(1)}`, accent: tasarrufOrani >= 20 ? [5,150,105] : (tasarrufOrani > 0 ? [217,119,6] : [185,28,28]) }, hasUni, FONT);
-      y += ch4 + 6;
+        _roundRect(doc, M + boxW3 + 3, y, boxW3, 22, 2, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'PARETO 80/20', M + boxW3 + 6, y + 6, null, hasUni);
+        doc.setFontSize(14);
+        doc.setTextColor(37, 99, 235);
+        _txt(doc, String(pareto80.count), M + boxW3 + 6, y + 15, null, hasUni);
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, `kategori = %${pareto80.percent.toFixed(0)} gider`, M + boxW3 + 6, y + 19, null, hasUni);
 
-      _kart(doc, M, y, cw4, ch4, { label: 'İşlem', value: String(gelirlerFiltre.length + giderlerFiltre.length), accent: [37,99,235] }, hasUni, FONT);
-      _kart(doc, M + cw4 + 3, y, cw4, ch4, { label: 'Günlük Ort.', value: Calc.fmt(avgGun), accent: [217,119,6] }, hasUni, FONT);
-      _kart(doc, M + (cw4+3)*2, y, cw4, ch4, { label: 'Alacak', value: Calc.fmt(alacakT_pdf), accent: [5,150,105] }, hasUni, FONT);
-      _kart(doc, M + (cw4+3)*3, y, cw4, ch4, { label: 'Borç', value: Calc.fmt(borcT), accent: [185,28,28] }, hasUni, FONT);
-      y += ch4 + 10;
+        _roundRect(doc, M + (boxW3 + 3) * 2, y, boxW3, 22, 2, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, 'GİDER OYNAKLIĞI (CV)', M + (boxW3 + 3) * 2 + 3, y + 6, null, hasUni);
+        doc.setFontSize(14);
+        doc.setTextColor(...(giderCV < 50 ? [5, 150, 105] : giderCV < 100 ? [217, 119, 6] : [220, 38, 38]));
+        _txt(doc, fmtPct(giderCV, 0), M + (boxW3 + 3) * 2 + 3, y + 15, null, hasUni);
+        doc.setFontSize(7);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, giderCV < 50 ? 'İstikrarlı giderler' : giderCV < 100 ? 'Orta oynaklık' : 'Yüksek oynaklık', M + (boxW3 + 3) * 2 + 3, y + 19, null, hasUni);
+
+        y += 26;
+      }
 
       // Gider kategorileri
       if (sortedKat.length > 0) {
         _baslik(doc, 'GİDER KATEGORİLERİ', y, hasUni, FONT);
-        y += 10;
+        y += 8;
         const maxKat = sortedKat[0][1];
-        const palet = [[37,99,235],[5,150,105],[217,119,6],[220,38,38],[124,58,237],[8,145,178],[234,88,12],[219,39,119],[100,116,139],[71,85,105]];
+        const palet = [[37, 99, 235], [5, 150, 105], [217, 119, 6], [220, 38, 38], [124, 58, 237], [8, 145, 178], [234, 88, 12], [219, 39, 119], [100, 116, 139], [71, 85, 105]];
         sortedKat.forEach(([kat, val], i) => {
-          if (y > H - 30) { doc.addPage(); drawPageHeader('EBHA MANİ · Dönem Analizleri (devam)', periodLabel); y = 22; }
+          if (y > H - 30) { drawPageFooter(); doc.addPage(); pageNum++; drawPageHeader('KATEGORİ ANALİZİ (devam)', periodLabel); y = 22; }
           const renk = palet[i % palet.length];
-          const yuzde = giderT > 0 ? (val / giderT) * 100 : 0;
+          const yuzde = safeDiv(val, giderT) * 100;
           doc.setFont(FONT, 'normal');
           doc.setFontSize(9);
           doc.setTextColor(15, 23, 42);
           _txt(doc, String(kat).substring(0, 18), M, y + 3, null, hasUni);
           doc.setTextColor(123, 138, 158);
           doc.setFontSize(7.5);
-          _txt(doc, `%${yuzde.toFixed(1)}`, M + 55, y + 3, null, hasUni);
-          _bar(doc, M + 70, y - 1, W - M - 70 - 30, 3, val / maxKat, renk);
+          _txt(doc, fmtPct(yuzde), M + 55, y + 3, null, hasUni);
+          _bar(doc, M + 70, y - 1, W - M - 70 - 30, 3, safeDiv(val, maxKat), renk);
           doc.setFont(FONT, 'bold');
           doc.setTextColor(...renk);
           doc.setFontSize(9);
@@ -16186,64 +16840,34 @@ async exportToPDF() {
         y += 4;
       }
 
-      // Gelir kategorileri
-      if (sortedKatGelir.length > 0 && y < H - 50) {
-        _baslik(doc, 'GELİR KATEGORİLERİ', y, hasUni, FONT);
-        y += 10;
-        const maxKatG = sortedKatGelir[0][1];
-        sortedKatGelir.slice(0, 5).forEach(([kat, val]) => {
-          if (y > H - 30) { doc.addPage(); drawPageHeader('EBHA MANİ · Dönem Analizleri (devam)', periodLabel); y = 22; }
-          const renk = [5, 150, 105];
-          const yuzde = gelirT > 0 ? (val / gelirT) * 100 : 0;
-          doc.setFont(FONT, 'normal');
-          doc.setFontSize(9);
-          doc.setTextColor(15, 23, 42);
-          _txt(doc, String(kat).substring(0, 18), M, y + 3, null, hasUni);
-          doc.setTextColor(123, 138, 158);
-          doc.setFontSize(7.5);
-          _txt(doc, `%${yuzde.toFixed(1)}`, M + 55, y + 3, null, hasUni);
-          _bar(doc, M + 70, y - 1, W - M - 70 - 30, 3, val / maxKatG, renk);
-          doc.setFont(FONT, 'bold');
-          doc.setTextColor(...renk);
-          doc.setFontSize(9);
-          _txt(doc, Calc.fmt(val), W - M, y + 3, { align: 'right' }, hasUni);
-          y += 8;
-        });
-        y += 4;
-      }
-
-      // Donut grafik
-      if (sortedKat.length > 0 && typeof Chart !== 'undefined') {
+      // Donut
+      if (sortedKat.length > 0 && typeof Chart !== 'undefined' && y < H - 90) {
         try {
-          if (y > H - 90) { doc.addPage(); drawPageHeader('EBHA MANİ · Dönem Analizleri (devam)', periodLabel); y = 22; }
           _baslik(doc, 'GİDER DAĞILIMI', y, hasUni, FONT);
-          y += 8;
-          const palet = [[37,99,235],[5,150,105],[217,119,6],[220,38,38],[124,58,237],[8,145,178],[234,88,12],[219,39,119]];
+          y += 6;
+          const palet = [[37, 99, 235], [5, 150, 105], [217, 119, 6], [220, 38, 38], [124, 58, 237], [8, 145, 178], [234, 88, 12], [219, 39, 119]];
           const donutData = {
             labels: sortedKat.map(([k]) => k),
             datasets: [{ data: sortedKat.map(([, v]) => v), backgroundColor: sortedKat.map((_, i) => `rgb(${palet[i % palet.length].join(',')})`), borderWidth: 0 }]
           };
-          const donutBase64 = await _renderChartToBase64('doughnut', donutData, {
-            plugins: { legend: { position: 'right', labels: { font: { size: 11 }, padding: 10, boxWidth: 14 } } }
+          const donutB64 = await _renderChartToBase64('doughnut', donutData, {
+            plugins: { legend: { position: 'right', labels: { font: { size: 10 }, padding: 8, boxWidth: 12 } } }
           });
-          if (donutBase64) {
-            doc.addImage(donutBase64, 'PNG', M, y, W - 2 * M, 78);
-            y += 82;
+          if (donutB64) {
+            doc.addImage(donutB64, 'PNG', M, y, W - 2 * M, 72);
+            y += 76;
           }
-        } catch (e) {
-          console.warn('[PDF] Donut hatası:', e);
-        }
+        } catch (e) { console.warn('[PDF] Donut:', e); }
       }
 
-      // Top 5 Gider / Gelir
-      const topGiderler = [...giderlerFiltre].sort((a,b) => (Number(b.miktar)||0) - (Number(a.miktar)||0)).slice(0, 5);
-      const topGelirler = [...gelirlerFiltre].sort((a,b) => (Number(b.miktar)||0) - (Number(a.miktar)||0)).slice(0, 5);
-
+      // Top 5
+      const topGiderler = [...giderlerFiltre].sort((a, b) => (Number(b.miktar) || 0) - (Number(a.miktar) || 0)).slice(0, 5);
+      const topGelirler = [...gelirlerFiltre].sort((a, b) => (Number(b.miktar) || 0) - (Number(a.miktar) || 0)).slice(0, 5);
       const tabloYaz = (list, baslik, renk, isaret) => {
         if (!list.length) return;
-        if (y > H - 60) { doc.addPage(); drawPageHeader('EBHA MANİ · Dönem Analizleri (devam)', periodLabel); y = 22; }
+        if (y > H - 60) { drawPageFooter(); doc.addPage(); pageNum++; drawPageHeader('KATEGORİ ANALİZİ (devam)', periodLabel); y = 22; }
         _baslik(doc, baslik, y, hasUni, FONT);
-        y += 10;
+        y += 8;
         doc.setFillColor(248, 250, 252);
         doc.rect(M, y - 4, W - 2 * M, 6, 'F');
         doc.setFont(FONT, 'bold');
@@ -16255,13 +16879,13 @@ async exportToPDF() {
         _txt(doc, 'TUTAR', W - M - 3, y, { align: 'right' }, hasUni);
         y += 5;
         list.forEach((item, idx) => {
-          if (y > H - 20) { doc.addPage(); drawPageHeader('EBHA MANİ · Dönem Analizleri (devam)', periodLabel); y = 22; }
+          if (y > H - 20) { drawPageFooter(); doc.addPage(); pageNum++; drawPageHeader('KATEGORİ ANALİZİ (devam)', periodLabel); y = 22; }
           if (idx % 2 === 0) {
             doc.setFillColor(252, 253, 255);
             doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
           }
           doc.setFont(FONT, 'normal');
-          doc.setFontSize(8.5);
+          doc.setFontSize(8);
           doc.setTextColor(71, 85, 105);
           _txt(doc, item.tarih || '', M + 3, y, null, hasUni);
           doc.setTextColor(15, 23, 42);
@@ -16278,26 +16902,239 @@ async exportToPDF() {
       tabloYaz(topGiderler, 'EN YÜKSEK 5 GİDER', [220, 38, 38], '-');
       tabloYaz(topGelirler, 'EN YÜKSEK 5 GELİR', [5, 150, 105], '+');
 
+      drawPageFooter();
+
       // ═══════════════════════════════════════════════════════════════
-      // SAYFA — BORÇ/ALACAK + FİNANSAL SAĞLIK
+      // SAYFA 6 — TREND + TAHMİN + OYNAKLIK
       // ═══════════════════════════════════════════════════════════════
       doc.addPage();
-      drawPageHeader('EBHA MANİ · Borç/Alacak & Finansal Sağlık', dayjs().format('DD MMMM YYYY'));
+      pageNum++;
+      drawPageHeader('TREND ANALİZİ & TAHMİN', periodLabel);
       y = 22;
 
-      // Borç / Alacak
+      // ═══ AYLIK BÜYÜME ═══
+      _baslik(doc, 'AYLIK BÜYÜME ORANLARI (MoM)', y, hasUni, FONT);
+      y += 8;
+
+      if (yilAylik && yilAylik.length >= 2) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, 'AY', M + 3, y, null, hasUni);
+        _txt(doc, 'GELİR', M + 40, y, { align: 'right' }, hasUni);
+        _txt(doc, 'GİDER', M + 78, y, { align: 'right' }, hasUni);
+        _txt(doc, 'NET', M + 118, y, { align: 'right' }, hasUni);
+        _txt(doc, 'GELİR %', W - M - 3, y, { align: 'right' }, hasUni);
+        y += 5;
+
+        for (let i = 1; i < yilAylik.length; i++) {
+          if (y > H - 20) { drawPageFooter(); doc.addPage(); pageNum++; drawPageHeader('TREND ANALİZİ (devam)', periodLabel); y = 22; }
+          const cur = yilAylik[i];
+          const prev = yilAylik[i - 1];
+          const gelirMom = safeDiv((cur.gelir || 0) - (prev.gelir || 0), prev.gelir || 0) * 100;
+          if (i % 2 === 1) {
+            doc.setFillColor(252, 253, 255);
+            doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
+          }
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(15, 23, 42);
+          _txt(doc, cur.label || '', M + 3, y, null, hasUni);
+          doc.setTextColor(5, 150, 105);
+          _txt(doc, Calc.fmt(cur.gelir || 0), M + 40, y, { align: 'right' }, hasUni);
+          doc.setTextColor(220, 38, 38);
+          _txt(doc, Calc.fmt(cur.gider || 0), M + 78, y, { align: 'right' }, hasUni);
+          const net = (cur.gelir || 0) - (cur.gider || 0);
+          doc.setFont(FONT, 'bold');
+          doc.setTextColor(...(net >= 0 ? [37, 99, 235] : [220, 38, 38]));
+          _txt(doc, Calc.fmt(net), M + 118, y, { align: 'right' }, hasUni);
+          doc.setTextColor(...(gelirMom >= 0 ? [5, 150, 105] : [220, 38, 38]));
+          _txt(doc, `${gelirMom >= 0 ? '▲' : '▼'} ${Math.abs(gelirMom).toFixed(1)}%`, W - M - 3, y, { align: 'right' }, hasUni);
+          y += 6.5;
+        }
+        y += 8;
+      }
+
+      // ═══ 3 AYLIK HAREKETLİ ORTALAMA ═══
+      if (y < H - 60 && yilAylik && yilAylik.length >= 3 && typeof Chart !== 'undefined') {
+        try {
+          const maData = {
+            labels: yilAylik.map(t => t.label),
+            datasets: [
+              {
+                label: 'Gelir (3A MA)',
+                data: yilAylik.map((_, i) => {
+                  if (i < 2) return null;
+                  const slice = yilAylik.slice(i - 2, i + 1);
+                  return slice.reduce((s, x) => s + (x.gelir || 0), 0) / 3;
+                }),
+                borderColor: '#059669', borderWidth: 2, borderDash: [5, 3], fill: false, tension: 0.3, pointRadius: 0
+              },
+              {
+                label: 'Gider (3A MA)',
+                data: yilAylik.map((_, i) => {
+                  if (i < 2) return null;
+                  const slice = yilAylik.slice(i - 2, i + 1);
+                  return slice.reduce((s, x) => s + (x.gider || 0), 0) / 3;
+                }),
+                borderColor: '#DC2626', borderWidth: 2, borderDash: [5, 3], fill: false, tension: 0.3, pointRadius: 0
+              }
+            ]
+          };
+          const maChart = await _renderChartToBase64('line', maData, {
+            plugins: { legend: { position: 'top', labels: { font: { size: 10 }, boxWidth: 12 } } },
+            scales: { y: { ticks: { callback: v => 'TL ' + (v / 1000).toFixed(0) + 'K' }, grid: { color: 'rgba(148,163,184,.15)' } }, x: { grid: { display: false } } }
+          });
+          if (maChart) {
+            _baslik(doc, '3 AYLIK HAREKETLİ ORTALAMA', y, hasUni, FONT);
+            y += 6;
+            doc.addImage(maChart, 'PNG', M, y, W - 2 * M, 50);
+            y += 55;
+          }
+        } catch (e) { console.warn('[PDF] MA:', e); }
+      }
+
+      // ═══ TAHMİN / FORECAST ═══
+      if (y < H - 65) {
+        _baslik(doc, 'GELECEK AY TAHMİNİ', y, hasUni, FONT);
+        y += 8;
+
+        const boxW4 = (W - 2 * M - 9) / 4;
+        _kart(doc, M, y, boxW4, 22, { label: 'Tahmini Gelir', value: Calc.fmt(projGelir), accent: [5, 150, 105] }, hasUni, FONT);
+        _kart(doc, M + boxW4 + 3, y, boxW4, 22, { label: 'Tahmini Gider', value: Calc.fmt(projGider), accent: [220, 38, 38] }, hasUni, FONT);
+        _kart(doc, M + (boxW4 + 3) * 2, y, boxW4, 22, { label: 'Tahmini Net', value: Calc.fmt(projGelir - projGider), accent: projGelir - projGider >= 0 ? [37, 99, 235] : [185, 28, 28] }, hasUni, FONT);
+        _kart(doc, M + (boxW4 + 3) * 3, y, boxW4, 22, { label: 'Yıl Sonu Net', value: Calc.fmt(yilSonuNet), accent: yilSonuNet >= 0 ? [5, 150, 105] : [220, 38, 38] }, hasUni, FONT);
+        y += 26;
+
+        doc.setFont(FONT, 'italic');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, `Lineer regresyon (son 6 ay) ile hesaplandı. Kalan ${kalanAy} ay için projeksiyon içerir.`, M, y + 3, null, hasUni);
+        y += 8;
+      }
+
+      // ═══ OYNAKLIK ANALİZİ ═══
+      if (y < H - 55) {
+        _baslik(doc, 'OYNAKLIK ANALİZİ', y, hasUni, FONT);
+        y += 8;
+
+        const statsRows = [
+          { label: 'Gelir Oynaklığı (aylık CV)', value: fmtPct(aylikGelirCV, 1), status: aylikGelirCV < 30 ? 'İyi' : aylikGelirCV < 50 ? 'Orta' : 'Yüksek', color: aylikGelirCV < 30 ? [5, 150, 105] : aylikGelirCV < 50 ? [217, 119, 6] : [220, 38, 38] },
+          { label: 'Gider Oynaklığı (aylık CV)', value: fmtPct(aylikGiderCV, 1), status: aylikGiderCV < 50 ? 'İyi' : aylikGiderCV < 100 ? 'Orta' : 'Yüksek', color: aylikGiderCV < 50 ? [5, 150, 105] : aylikGiderCV < 100 ? [217, 119, 6] : [220, 38, 38] },
+          { label: 'Gider Std Sapma (işlem bazlı)', value: Calc.fmt(giderStd), status: giderStd < giderMean ? 'İyi' : 'Orta', color: giderStd < giderMean ? [5, 150, 105] : [217, 119, 6] },
+          { label: 'Gelir Std Sapma (işlem bazlı)', value: Calc.fmt(gelirStd), status: gelirStd < gelirMean ? 'İyi' : 'Orta', color: gelirStd < gelirMean ? [5, 150, 105] : [217, 119, 6] }
+        ];
+
+        doc.setFillColor(248, 250, 252);
+        doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, 'METRİK', M + 3, y, null, hasUni);
+        _txt(doc, 'DEĞER', M + 130, y, { align: 'right' }, hasUni);
+        _txt(doc, 'DURUM', W - M - 3, y, { align: 'right' }, hasUni);
+        y += 5;
+
+        statsRows.forEach((s, idx) => {
+          if (y > H - 20) return;
+          if (idx % 2 === 0) {
+            doc.setFillColor(252, 253, 255);
+            doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
+          }
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(8.5);
+          doc.setTextColor(15, 23, 42);
+          _txt(doc, s.label, M + 3, y, null, hasUni);
+          doc.setFont(FONT, 'bold');
+          doc.setTextColor(37, 99, 235);
+          _txt(doc, s.value, M + 130, y, { align: 'right' }, hasUni);
+          doc.setTextColor(...s.color);
+          _txt(doc, s.status, W - M - 3, y, { align: 'right' }, hasUni);
+          y += 6.5;
+        });
+        y += 6;
+      }
+
+      drawPageFooter();
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 7 — BORÇ / ALACAK + YAŞLANDIRMA
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawPageHeader('BORÇ & ALACAK', dayjs().format('DD MMMM YYYY'));
+      y = 22;
+
       const aktifBorclar = state.borcalacaklar.filter(x => !x.odendiMi);
-      if (aktifBorclar.length) {
-        _baslik(doc, 'BORÇ & ALACAK', y, hasUni, FONT);
-        y += 10;
-        aktifBorclar.slice(0, 15).forEach(function(borcItem) {
-          if (y > H - 30) { doc.addPage(); drawPageHeader('EBHA MANİ · Borç/Alacak (devam)', dayjs().format('DD MMMM YYYY')); y = 22; }
-          const birim = borcItem.birim || 'tl';
-          const birimFiyat = Calc.birimFiyat(birim);
-          const miktarNum = Number(borcItem.miktar) || 0;
-          const paid = (borcItem.payments || []).reduce((s, p) => s + (Number(p.miktar) || 0), 0);
-          const kalan = Math.max(0, miktarNum - paid);
-          const isAl = borcItem.tip === 'alacak';
+
+      // Özet
+      const borcSayisi = aktifBorclar.filter(b => b.tip === 'borc').length;
+      const alacakSayisi = aktifBorclar.filter(b => b.tip === 'alacak').length;
+      const boxW5 = (W - 2 * M - 9) / 4;
+      _kart(doc, M, y, boxW5, 22, { label: 'Toplam Borç', value: Calc.fmt(borcT), accent: [185, 28, 28] }, hasUni, FONT);
+      _kart(doc, M + boxW5 + 3, y, boxW5, 22, { label: 'Toplam Alacak', value: Calc.fmt(alacakT), accent: [5, 150, 105] }, hasUni, FONT);
+      _kart(doc, M + (boxW5 + 3) * 2, y, boxW5, 22, { label: 'Net Durum', value: Calc.fmt(netBT), accent: netBT >= 0 ? [5, 150, 105] : [146, 64, 14] }, hasUni, FONT);
+      _kart(doc, M + (boxW5 + 3) * 3, y, boxW5, 22, { label: 'Aktif Kayıt', value: String(aktifBorclar.length), accent: [37, 99, 235] }, hasUni, FONT);
+      y += 26;
+
+      // ═══ YAŞLANDIRMA ANALİZİ ═══
+      const toplamYas = borcYas['0-30'] + borcYas['31-90'] + borcYas['91-180'] + borcYas['180+'];
+      if (toplamYas > 0 && y < H - 60) {
+        _baslik(doc, 'BORÇ YAŞLANDIRMA', y, hasUni, FONT);
+        y += 8;
+
+        doc.setFillColor(248, 250, 252);
+        doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, 'YAŞ GRUBU', M + 3, y, null, hasUni);
+        _txt(doc, 'TUTAR', M + 95, y, { align: 'right' }, hasUni);
+        _txt(doc, 'ORAN', W - M - 3, y, { align: 'right' }, hasUni);
+        y += 5;
+
+        const yasRanges = [
+          { key: '0-30', color: [5, 150, 105], label: '0-30 gün' },
+          { key: '31-90', color: [37, 99, 235], label: '31-90 gün' },
+          { key: '91-180', color: [217, 119, 6], label: '91-180 gün' },
+          { key: '180+', color: [220, 38, 38], label: '180+ gün' }
+        ];
+        yasRanges.forEach((r, idx) => {
+          const val = borcYas[r.key];
+          const pct = safeDiv(val, toplamYas) * 100;
+          if (idx % 2 === 0) {
+            doc.setFillColor(252, 253, 255);
+            doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
+          }
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(8.5);
+          doc.setTextColor(15, 23, 42);
+          _txt(doc, r.label, M + 3, y, null, hasUni);
+          doc.setFont(FONT, 'bold');
+          doc.setTextColor(...r.color);
+          _txt(doc, Calc.fmt(val), M + 95, y, { align: 'right' }, hasUni);
+          _txt(doc, fmtPct(pct), W - M - 3, y, { align: 'right' }, hasUni);
+          _bar(doc, M + 100, y + 1, W - M - 130, 2, safeDiv(val, toplamYas), r.color);
+          y += 6.5;
+        });
+        y += 6;
+      }
+
+      // ═══ BORÇ LİSTESİ ═══
+      if (aktifBorclar.length && y < H - 40) {
+        _baslik(doc, `AKTİF BORÇ / ALACAK LİSTESİ (${aktifBorclar.length})`, y, hasUni, FONT);
+        y += 8;
+
+        aktifBorclar.slice(0, 20).forEach(function(b) {
+          if (y > H - 25) { drawPageFooter(); doc.addPage(); pageNum++; drawPageHeader('BORÇ & ALACAK (devam)', dayjs().format('DD MMMM YYYY')); y = 22; }
+          const birim = b.birim || 'tl';
+          const fiyat = Calc.birimFiyat(birim);
+          const miktar = Number(b.miktar) || 0;
+          const paid = (b.payments || []).reduce((s, p) => s + (Number(p.miktar) || 0), 0);
+          const kalan = Math.max(0, miktar - paid);
+          const isAl = b.tip === 'alacak';
           const renk = isAl ? [5, 150, 105] : [217, 119, 6];
           _roundRect(doc, M, y - 4, W - 2 * M, 15, 2, [252, 253, 255], [226, 232, 240]);
           doc.setFillColor(...renk);
@@ -16309,24 +17146,21 @@ async exportToPDF() {
           doc.setFont(FONT, 'bold');
           doc.setFontSize(9);
           doc.setTextColor(15, 23, 42);
-          _txt(doc, String(borcItem.kisiAdi || '').substring(0, 30), M + 20, y + 1, null, hasUni);
-          const miktarGosterim = birim === 'tl'
-            ? Calc.fmt(miktarNum)
-            : `${miktarNum.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${Calc.birimKisa(birim)} (${Calc.fmt(miktarNum * birimFiyat)})`;
+          _txt(doc, String(b.kisiAdi || '').substring(0, 30), M + 20, y + 1, null, hasUni);
+          const gosterim = birim === 'tl' ? Calc.fmt(miktar) : `${miktar.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${Calc.birimKisa(birim)} (${Calc.fmt(miktar * fiyat)})`;
           doc.setFontSize(9);
           doc.setTextColor(...renk);
-          _txt(doc, miktarGosterim, W - M - 3, y + 1, { align: 'right' }, hasUni);
-          const pct = miktarNum > 0 ? Math.min(1, paid / miktarNum) : 0;
+          _txt(doc, gosterim, W - M - 3, y + 1, { align: 'right' }, hasUni);
+          const pct = miktar > 0 ? Math.min(1, paid / miktar) : 0;
           _bar(doc, M + 3, y + 5, 40, 2, pct, renk);
           doc.setFont(FONT, 'normal');
           doc.setFontSize(7);
           doc.setTextColor(148, 163, 184);
           _txt(doc, `%${Math.round(pct * 100)} ödendi`, M + 45, y + 6.5, null, hasUni);
+          const gun = dayjs().diff(dayjs(b.tarih), 'day');
+          const yasText = gun > 0 ? `${gun} gün` : 'yeni';
           if (kalan > 0) {
-            const kalanGosterim = birim === 'tl'
-              ? `Kalan: ${Calc.fmt(kalan)}`
-              : `Kalan: ${kalan.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${Calc.birimKisa(birim)} (${Calc.fmt(kalan * birimFiyat)})`;
-            _txt(doc, kalanGosterim, W - M - 3, y + 6.5, { align: 'right' }, hasUni);
+            _txt(doc, `Kalan: ${Calc.fmt(kalan)} · ${yasText}`, W - M - 3, y + 6.5, { align: 'right' }, hasUni);
           } else {
             doc.setTextColor(...renk);
             doc.setFont(FONT, 'bold');
@@ -16334,185 +17168,395 @@ async exportToPDF() {
           }
           y += 17;
         });
-        y += 4;
       }
 
-      // Finansal Sağlık
-      if (y > H - 70) { doc.addPage(); drawPageHeader('EBHA MANİ · Finansal Sağlık', dayjs().format('DD MMMM YYYY')); y = 22; }
-      _baslik(doc, 'FİNANSAL SAĞLIK', y, hasUni, FONT);
-      y += 10;
-
-      const healthBoxH = 30;
-      _roundRect(doc, M, y, W - 2 * M, healthBoxH, 3, [247, 248, 250], [221, 227, 236]);
-
-      const rateColor = tasarrufOrani >= 20 ? [5,150,105] : (tasarrufOrani >= 10 ? [217,119,6] : [220,38,38]);
-      doc.setFillColor(...rateColor);
-      doc.circle(M + 15, y + healthBoxH / 2, 10, 'F');
-      doc.setFillColor(255, 255, 255);
-      doc.circle(M + 15, y + healthBoxH / 2, 8, 'F');
-
-      doc.setFont(FONT, 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(...rateColor);
-      _txt(doc, `%${tasarrufOrani.toFixed(0)}`, M + 15, y + healthBoxH / 2 + 1.2, { align: 'center' }, hasUni);
-
-      doc.setFont(FONT, 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(15, 42, 92);
-      _txt(doc, `Tasarruf Oranı: %${tasarrufOrani.toFixed(1)}`, M + 32, y + 8, null, hasUni);
-
-      let healthMsg = '';
-      if (tasarrufOrani >= 20) healthMsg = 'Harika! Gelirinizin %' + tasarrufOrani.toFixed(0) + "'ini tasarruf ediyorsunuz. Bu oran sağlıklı.";
-      else if (tasarrufOrani >= 10) healthMsg = 'İyi durumdasınız. Tasarruf oranınız %' + tasarrufOrani.toFixed(0) + '. %20 hedefleyin.';
-      else if (tasarrufOrani >= 0) healthMsg = 'Dikkat! Tasarruf oranınız düşük (%' + tasarrufOrani.toFixed(0) + '). Giderleri gözden geçirin.';
-      else healthMsg = 'Uyarı! Bu dönem gelirinizden fazla harcadınız. Acil bütçe planı gerekli.';
-
-      doc.setFont(FONT, 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(61, 74, 92);
-      _txt(doc, healthMsg, M + 32, y + 14, null, hasUni);
-
-      const expRatio = gelirT > 0 ? (giderT / gelirT) * 100 : 0;
-      doc.setFont(FONT, 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(37, 99, 235);
-      _txt(doc, `Gider/Gelir Oranı: %${expRatio.toFixed(1)}  ·  Günlük Ort. Gider: ${Calc.fmt(avgGun)}  ·  Günlük Ort. Gelir: ${Calc.fmt(gelirT / gunFark)}`, M + 32, y + 22, null, hasUni);
-      y += healthBoxH + 10;
+      drawPageFooter();
 
       // ═══════════════════════════════════════════════════════════════
-      // SAYFA — KAPSAMLI ÖNERİLER (kıyaslamalı)
+      // SAYFA 8 — İSTATİSTİKSEL DERİN ANALİZ
       // ═══════════════════════════════════════════════════════════════
-      if (y > H - 70) { doc.addPage(); drawPageHeader('EBHA MANİ · Kapsamlı Öneriler', dayjs().format('DD MMMM YYYY')); y = 22; }
-      _baslik(doc, 'KAPSAMLI ÖNERİLER', y, hasUni, FONT);
+      doc.addPage();
+      pageNum++;
+      drawPageHeader('İSTATİSTİKSEL DERİN ANALİZ', periodLabel);
+      y = 22;
+
+      // ═══ Z-SCORE AYKIRI DEĞERLER ═══
+      if (giderOutliers.length > 0) {
+        _baslik(doc, 'AYKIRI GİDER İŞLEMLERİ (Z-Score ≥ 2)', y, hasUni, FONT);
+        y += 8;
+
+        doc.setFont(FONT, 'italic');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, `Ortalamanın ${giderMean.toFixed(0)}₺ olduğu veri setinde, standart sapma ${giderStd.toFixed(0)}₺. Aşağıdaki işlemler normalden ${giderStd.toFixed(0)}₺+ sapma gösteriyor.`, M, y + 3, null, hasUni);
+        y += 8;
+
+        doc.setFillColor(248, 250, 252);
+        doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, 'TARİH', M + 3, y, null, hasUni);
+        _txt(doc, 'KATEGORİ', M + 28, y, null, hasUni);
+        _txt(doc, 'TUTAR', M + 90, y, { align: 'right' }, hasUni);
+        _txt(doc, 'Z-SKOR', W - M - 3, y, { align: 'right' }, hasUni);
+        y += 5;
+
+        giderOutliers.slice(0, 8).forEach((o, idx) => {
+          if (y > H - 20) return;
+          if (idx % 2 === 0) {
+            doc.setFillColor(253, 248, 248);
+            doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
+          }
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(71, 85, 105);
+          _txt(doc, (o.tx.tarih || '').substring(0, 10), M + 3, y, null, hasUni);
+          doc.setTextColor(15, 23, 42);
+          _txt(doc, String(o.tx.kategori || '').substring(0, 20), M + 28, y, null, hasUni);
+          doc.setFont(FONT, 'bold');
+          doc.setTextColor(220, 38, 38);
+          _txt(doc, Calc.fmt(o.tx.miktar), M + 90, y, { align: 'right' }, hasUni);
+          doc.setTextColor(...(Math.abs(o.z) >= 3 ? [185, 28, 28] : [217, 119, 6]));
+          _txt(doc, o.z.toFixed(2), W - M - 3, y, { align: 'right' }, hasUni);
+          y += 6.5;
+        });
+        y += 8;
+      }
+
+      // ═══ HAFTANIN GÜNÜ PATERNİ ═══
+      if (giderT > 0 && y < H - 60) {
+        _baslik(doc, 'HAFTANIN GÜNÜ HARCAMA PATERNİ', y, hasUni, FONT);
+        y += 8;
+
+        const maxGunVal = Math.max(...gunDagilim);
+        gunler.forEach((gun, i) => {
+          if (y > H - 20) return;
+          const val = gunDagilim[i];
+          const pct = safeDiv(val, giderT) * 100;
+          const isMax = val === maxGunVal && val > 0;
+          doc.setFont(FONT, isMax ? 'bold' : 'normal');
+          doc.setFontSize(8.5);
+          doc.setTextColor(...(isMax ? [220, 38, 38] : [15, 23, 42]));
+          _txt(doc, gun, M + 3, y, null, hasUni);
+          doc.setFont(FONT, 'normal');
+          doc.setFontSize(7.5);
+          doc.setTextColor(123, 138, 158);
+          _txt(doc, fmtPct(pct), M + 60, y, null, hasUni);
+          _bar(doc, M + 80, y - 1, W - M - 80 - 35, 3, safeDiv(val, maxGunVal), isMax ? [220, 38, 38] : [37, 99, 235]);
+          doc.setFont(FONT, 'bold');
+          doc.setTextColor(...(isMax ? [220, 38, 38] : [37, 99, 235]));
+          doc.setFontSize(8.5);
+          _txt(doc, Calc.fmt(val), W - M - 3, y, { align: 'right' }, hasUni);
+          y += 6.5;
+        });
+        y += 4;
+
+        doc.setFont(FONT, 'italic');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, `En yoğun harcama günü: ${enYogunGunAd} (${Calc.fmt(gunDagilim[enYogunGun])})`, M, y + 2, null, hasUni);
+        y += 8;
+      }
+
+      // ═══ AY İÇİ PATERN ═══
+      if (giderT > 0 && y < H - 45) {
+        _baslik(doc, 'AY İÇİ HARCAMA PATERNİ', y, hasUni, FONT);
+        y += 8;
+
+        const boxW6 = (W - 2 * M - 6) / 3;
+        dilimAdlari.forEach((d, i) => {
+          const val = ayIciDilim[i];
+          const pct = safeDiv(val, giderT) * 100;
+          const isMax = i === enYogunDilim;
+          _roundRect(doc, M + i * (boxW6 + 3), y, boxW6, 20, 2, [247, 248, 250], isMax ? [220, 38, 38] : [221, 227, 236]);
+          doc.setFont(FONT, 'bold');
+          doc.setFontSize(7);
+          doc.setTextColor(123, 138, 158);
+          _txt(doc, `Gün ${d}`, M + i * (boxW6 + 3) + 3, y + 6, null, hasUni);
+          doc.setFontSize(11);
+          doc.setTextColor(...(isMax ? [220, 38, 38] : [37, 99, 235]));
+          _txt(doc, Calc.fmt(val), M + i * (boxW6 + 3) + 3, y + 13, null, hasUni);
+          doc.setFontSize(7);
+          doc.setTextColor(123, 138, 158);
+          _txt(doc, fmtPct(pct), M + i * (boxW6 + 3) + 3, y + 18, null, hasUni);
+        });
+        y += 24;
+      }
+
+      drawPageFooter();
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 9 — FİNANSAL ORANLAR & BENCHMARK
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawPageHeader('FİNANSAL ORANLAR & KIYASLAMA', periodLabel);
+      y = 22;
+
+      _baslik(doc, 'TEMEL FİNANSAL ORANLAR', y, hasUni, FONT);
+      y += 8;
+
+      const ratios = [
+        { label: 'Tasarruf Oranı', value: fmtPct(tasarrufOrani), ideal: '%20+', status: tasarrufOrani >= 20 ? 'İyi' : tasarrufOrani >= 10 ? 'Orta' : 'Zayıf', color: tasarrufOrani >= 20 ? [5, 150, 105] : tasarrufOrani >= 10 ? [217, 119, 6] : [220, 38, 38] },
+        { label: 'Gider / Gelir Oranı', value: fmtPct(giderOrani), ideal: '<%70', status: giderOrani < 70 ? 'İyi' : giderOrani < 90 ? 'Orta' : 'Yüksek', color: giderOrani < 70 ? [5, 150, 105] : giderOrani < 90 ? [217, 119, 6] : [220, 38, 38] },
+        { label: 'Borç / Gelir Oranı', value: fmtPct(borcToIncome), ideal: '<%30', status: borcToIncome < 30 ? 'İyi' : borcToIncome < 60 ? 'Orta' : 'Yüksek', color: borcToIncome < 30 ? [5, 150, 105] : borcToIncome < 60 ? [217, 119, 6] : [220, 38, 38] },
+        { label: 'Zorunlu / Toplam Gider', value: fmtPct(zorunluOran), ideal: '<%50', status: zorunluOran < 50 ? 'İyi' : zorunluOran < 70 ? 'Orta' : 'Yüksek', color: zorunluOran < 50 ? [5, 150, 105] : zorunluOran < 70 ? [217, 119, 6] : [220, 38, 38] },
+        { label: 'Sabit / Toplam Gider', value: fmtPct(sabitOran), ideal: '<%40', status: sabitOran < 40 ? 'İyi' : sabitOran < 60 ? 'Orta' : 'Yüksek', color: sabitOran < 40 ? [5, 150, 105] : sabitOran < 60 ? [217, 119, 6] : [220, 38, 38] },
+        { label: 'Acil Fon Karşılama', value: `${acilFonAy.toFixed(1)} ay`, ideal: '3+ ay', status: acilFonAy >= 3 ? 'İyi' : acilFonAy >= 1 ? 'Orta' : 'Zayıf', color: acilFonAy >= 3 ? [5, 150, 105] : acilFonAy >= 1 ? [217, 119, 6] : [220, 38, 38] }
+      ];
+
+      doc.setFillColor(248, 250, 252);
+      doc.rect(M, y - 4, W - 2 * M, 6, 'F');
+      doc.setFont(FONT, 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      _txt(doc, 'ORAN', M + 3, y, null, hasUni);
+      _txt(doc, 'DEĞER', M + 90, y, { align: 'right' }, hasUni);
+      _txt(doc, 'İDEAL', M + 125, y, null, hasUni);
+      _txt(doc, 'DURUM', W - M - 3, y, { align: 'right' }, hasUni);
+      y += 5;
+
+      ratios.forEach((r, idx) => {
+        if (y > H - 20) return;
+        if (idx % 2 === 0) {
+          doc.setFillColor(252, 253, 255);
+          doc.rect(M, y - 4, W - 2 * M, 6.5, 'F');
+        }
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(15, 23, 42);
+        _txt(doc, r.label, M + 3, y, null, hasUni);
+        doc.setFont(FONT, 'bold');
+        doc.setTextColor(37, 99, 235);
+        _txt(doc, r.value, M + 90, y, { align: 'right' }, hasUni);
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(123, 138, 158);
+        _txt(doc, r.ideal, M + 125, y, null, hasUni);
+        doc.setFont(FONT, 'bold');
+        doc.setTextColor(...r.color);
+        _txt(doc, r.status, W - M - 3, y, { align: 'right' }, hasUni);
+        y += 6.5;
+      });
       y += 10;
+
+      // ═══ BAŞABAŞ ANALİZİ ═══
+      if (y < H - 40) {
+        _baslik(doc, 'BAŞABAŞ ANALİZİ (BREAK-EVEN)', y, hasUni, FONT);
+        y += 8;
+
+        _roundRect(doc, M, y, W - 2 * M, 30, 3, [247, 248, 250], [221, 227, 236]);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(15, 42, 92);
+        _txt(doc, 'Aylık Başabaş Gelir (Ort. Gider)', M + 4, y + 7, null, hasUni);
+        doc.setFontSize(14);
+        doc.setTextColor(37, 99, 235);
+        _txt(doc, Calc.fmt(basabasGelir), W - M - 4, y + 7, { align: 'right' }, hasUni);
+
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(15, 42, 92);
+        _txt(doc, 'Gerçek Ortalama Gelir', M + 4, y + 14, null, hasUni);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(14);
+        doc.setTextColor(5, 150, 105);
+        _txt(doc, Calc.fmt(gercekGelir), W - M - 4, y + 14, { align: 'right' }, hasUni);
+
+        doc.setFillColor(221, 227, 236);
+        doc.line(M + 4, y + 18, W - M - 4, y + 18);
+
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(15, 42, 92);
+        _txt(doc, 'Güvenlik Marjı', M + 4, y + 24, null, hasUni);
+        doc.setFontSize(14);
+        doc.setTextColor(...(basabasFark >= 0 ? [5, 150, 105] : [220, 38, 38]));
+        _txt(doc, (basabasFark >= 0 ? '+' : '') + Calc.fmt(basabasFark), W - M - 4, y + 24, { align: 'right' }, hasUni);
+
+        doc.setFont(FONT, 'italic');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        _txt(doc, basabasFark >= 0 ? `Geliriniz başabaş noktasının ${Calc.fmt(basabasFark)} üzerinde. Güvenli bölgedesiniz.` : `Geliriniz başabaş noktasının ${Calc.fmt(Math.abs(basabasFark))} altında. Gelir artırıcı önlemler gerekli.`, M + 4, y + 29, null, hasUni);
+        y += 34;
+      }
+
+      drawPageFooter();
+
+      // ═══════════════════════════════════════════════════════════════
+      // SAYFA 10 — PROFESYONEL ÖNERİLER
+      // ═══════════════════════════════════════════════════════════════
+      doc.addPage();
+      pageNum++;
+      drawPageHeader('PROFESYONEL ÖNERİLER', dayjs().format('DD MMMM YYYY'));
+      y = 22;
+
+      _baslik(doc, 'ÖNCELİKLİ AKSİYON PLANI', y, hasUni, FONT);
+      y += 8;
 
       const recs = [];
 
-      // 1. Bütçe dengesi
+      // Öncelik 1: Acil durumlar
       if (bakiye < 0) {
         recs.push({
-          title: '⚠ Bütçe Açığı',
-          text: `Bu dönem gelirinizden ${Calc.fmt(Math.abs(bakiye))} fazla harcadınız. Acil önlem: zorunlu olmayan harcamaları %20 kısın, aylık bütçe planı yapın.`
-        });
-      } else if (tasarrufOrani >= 20) {
-        recs.push({
-          title: '✓ Sağlıklı Tasarruf',
-          text: `Tasarruf oranınız %${tasarrufOrani.toFixed(0)} ile mükemmel. Bu birikimi yatırım araçlarıyla (altın, mevduat, fon) değerlendirmeyi düşünün.`
-        });
-      } else if (tasarrufOrani < 10) {
-        recs.push({
-          title: '💡 Tasarruf Artırma',
-          text: `Tasarruf oranınız sadece %${tasarrufOrani.toFixed(0)}. Önceki ayların ortalaması %${(oncekiOrtGelir > 0 ? ((oncekiOrtGelir - oncekiOrtGider) / oncekiOrtGelir * 100) : 0).toFixed(0)} seviyesindeydi. %20'ye çıkarmayı hedefleyin.`
+          priority: 'P1', icon: '⚠', color: [220, 38, 38],
+          title: 'ACİL: Bütçe Açığı Kapatma',
+          desc: `Bu dönem ${Calc.fmt(Math.abs(bakiye))} açık verdiniz. Önlem: Zorunlu olmayan harcamaları %20-30 kısın. Aylık ${Calc.fmt(Math.abs(bakiye))} tasarruf hedefleyin.`,
+          impact: `Aylık ${Calc.fmt(Math.abs(bakiye))} tasarruf`
         });
       }
 
-      // 2. Aylık kıyaslama
-      if (oncekiOrtGider > 0) {
-        const fark = giderT - oncekiOrtGider;
-        const yuzde = (fark / oncekiOrtGider) * 100;
-        if (Math.abs(yuzde) > 15) {
-          const yon = fark > 0 ? 'artış' : 'azalış';
-          recs.push({
-            title: fark > 0 ? '📈 Gider Artışı' : '📉 Gider Azalışı',
-            text: `Bu ay giderleriniz önceki ayların ortalamasına (${Calc.fmt(oncekiOrtGider)}) göre %${Math.abs(yuzde).toFixed(0)} ${yon} gösterdi. ${fark > 0 ? 'Hangi kalemde artış olduğunu kontrol edin.' : 'Bu güzel bir trend, devam ettirin.'}`
-          });
-        }
+      // Tasarruf
+      if (tasarrufOrani < 20) {
+        const hedef = gelirT * 0.20;
+        const fark = hedef - bakiye;
+        recs.push({
+          priority: tasarrufOrani < 10 ? 'P1' : 'P2', icon: '💡', color: [217, 119, 6],
+          title: 'Tasarruf Oranını %20\'ye Çıkar',
+          desc: `Mevcut tasarruf oranınız %${tasarrufOrani.toFixed(0)}. %20 hedefi için aylık ${Calc.fmt(fark)} daha tasarruf etmelisiniz.`,
+          impact: `Aylık ${Calc.fmt(fark)} ek tasarruf`
+        });
+      } else if (tasarrufOrani >= 30) {
+        recs.push({
+          priority: 'P3', icon: '★', color: [5, 150, 105],
+          title: 'Birikimi Yatırıma Yönlendir',
+          desc: `Tasarruf oranınız %${tasarrufOrani.toFixed(0)} ile mükemmel. Bu birikimi yatırım araçlarıyla (altın, mevduat, fon) değerlendirerek pasif gelir yaratın.`,
+          impact: 'Pasif gelir fırsatı'
+        });
       }
 
-      // 3. Kategori bazlı
+      // Borç
+      if (borcT > 0) {
+        const aylikOdeme = borcT / 6;
+        recs.push({
+          priority: borcToIncome > 50 ? 'P1' : 'P2', icon: '💰', color: [185, 28, 28],
+          title: 'Borç Kapatma Planı',
+          desc: `Toplam ${Calc.fmt(borcT)} borcunuz var. Aylık ${Calc.fmt(aylikOdeme)} ödeme ile 6 ayda kapatabilirsiniz. Yüksek faizli borçları öncelikli ödeyin.`,
+          impact: `6 ayda borçsuz`
+        });
+      }
+
+      // Kategori konsantrasyonu
       if (sortedKat.length > 0) {
         const topCat = sortedKat[0];
-        const topPct = giderT > 0 ? (topCat[1] / giderT) * 100 : 0;
+        const topPct = safeDiv(topCat[1], giderT) * 100;
         if (topPct > 40) {
           recs.push({
-            title: `📊 "${topCat[0]}" Kategorisi Baskın`,
-            text: `Giderlerinizin %${topPct.toFixed(0)}'i "${topCat[0]}" kategorisinde (${Calc.fmt(topCat[1])}). Bu alanda tasarruf potansiyeli yüksek — hedef %25-30 seviyesine indirmek.`
+            priority: 'P2', icon: '📊', color: [124, 58, 237],
+            title: `${topCat[0]} Kategorisini Optimize Et`,
+            desc: `Bu kategori giderlerinizin %${topPct.toFixed(0)}'ini oluşturuyor (${Calc.fmt(topCat[1])}). %25'e indirmek aylık ${Calc.fmt(topCat[1] * (topPct - 25) / 100)} tasarruf sağlar.`,
+            impact: `Aylık ${Calc.fmt(topCat[1] * (topPct - 25) / 100)} tasarruf`
           });
         }
       }
 
-      // 4. Borç yönetimi
-      if (borcT > 0) {
-        const borcOran = gelirT > 0 ? (borcT / gelirT) * 100 : 0;
+      // Acil fon
+      if (acilFonAy < 3) {
+        const hedefFon = aylikGiderOrt * 3;
+        const eksik = Math.max(0, hedefFon - birikim);
         recs.push({
-          title: '💰 Borç Yönetimi',
-          text: `Toplam ${Calc.fmt(borcT)} borcunuz var (gelirinizin %${borcOran.toFixed(0)}'i). Yüksek faizli borçları öncelikli ödeyin. Aylık ${Calc.fmt(borcT / 6)} ödeme planı ile 6 ayda kapatabilirsiniz.`
+          priority: acilFonAy < 1 ? 'P1' : 'P2', icon: '🛡️', color: [37, 99, 235],
+          title: 'Acil Durum Fonu Oluştur',
+          desc: `Mevcut birikiminiz ${acilFonAy.toFixed(1)} aylık gideri karşılıyor. 3 ay hedefi için ${Calc.fmt(eksik)} daha biriktirin.`,
+          impact: `3 aylık güvence`
         });
       }
 
-      // 5. Alacak takibi
-      if (alacakT_pdf > 0) {
+      // Alacak
+      if (alacakT > 0) {
         recs.push({
-          title: '📥 Alacak Takibi',
-          text: `${Calc.fmt(alacakT_pdf)} alacağınız var. Bunları tahsil etmek nakit akışınızı güçlendirecektir. Tahsil edilemeyen varsa hatırlatma yapın.`
+          priority: 'P2', icon: '📥', color: [5, 150, 105],
+          title: 'Alacakları Tahsil Et',
+          desc: `${Calc.fmt(alacakT)} alacağınız var. Bu tutar nakit akışınızı önemli ölçüde güçlendirebilir. Hatırlatma yapın veya taksitlendirin.`,
+          impact: `+${Calc.fmt(alacakT)} nakit`
         });
       }
 
-      // 6. Acil durum fonu
-      if (giderT > 0) {
-        const acil = giderT * 3;
+      // YoY gelir düşüşü
+      if (hasYoY && yoyGelir < -10) {
         recs.push({
-          title: '🛡️ Acil Durum Fonu',
-          text: `Aylık gideriniz ${Calc.fmt(giderT)}. 3 aylık acil durum fonu için ${Calc.fmt(acil)} biriktirmeyi hedefleyin. Bu, beklenmedik durumlarda sizi korur.`
+          priority: 'P1', icon: '📉', color: [220, 38, 38],
+          title: 'Gelir Düşüşüne Dikkat',
+          desc: `Geliriniz geçen yıla göre %${Math.abs(yoyGelir).toFixed(0)} azaldı. Yeni gelir kaynakları (freelance, ek iş) değerlendirin.`,
+          impact: 'Gelir kaynağı çeşitlendirme'
         });
       }
 
-      // 7. Yıllık kıyaslama
-      if (yilAylik && yilAylik.length > 0) {
-        const enIyiAy = yilAylik.reduce((best, cur) => {
-          const curNet = (cur.gelir || 0) - (cur.gider || 0);
-          const bestNet = (best.gelir || 0) - (best.gider || 0);
-          return curNet > bestNet ? cur : best;
-        }, yilAylik[0]);
-        const enIyiNet = (enIyiAy.gelir || 0) - (enIyiAy.gider || 0);
-        if (enIyiNet > 0 && enIyiAy.label) {
-          recs.push({
-            title: '🏆 En İyi Ay Kıyaslaması',
-            text: `${yearNum} yılının en iyi ayı "${enIyiAy.label}" (+${Calc.fmt(enIyiNet)} net). Bu aydaki başarıyı tekrarlamak için neler yaptığınızı gözden geçirin.`
-          });
-        }
+      // Gider artışı
+      if (hasYoY && yoyGider > 20) {
+        recs.push({
+          priority: 'P2', icon: '📈', color: [217, 119, 6],
+          title: 'Gider Artışını Kontrol Et',
+          desc: `Giderleriniz geçen yıla göre %${yoyGider.toFixed(0)} arttı (${Calc.fmt(curYilGider - prevYilGider)}). Hangi kategoride artış olduğunu kontrol edin.`,
+          impact: 'Gider optimizasyonu'
+        });
       }
 
-      // 8. Kullanım oranı
-      if (gelirlerFiltre.length > 0 && giderlerFiltre.length > 0) {
+      // En büyük gider
+      if (giderOutliers.length > 0) {
+        const top = giderOutliers[0];
         recs.push({
-          title: '📋 İşlem Özeti',
-          text: `Bu dönem ${gelirlerFiltre.length} gelir ve ${giderlerFiltre.length} gider olmak üzere toplam ${gelirlerFiltre.length + giderlerFiltre.length} işlem yaptınız. Ortalama işlem büyüklüğü ${Calc.fmt((gelirT + giderT) / (gelirlerFiltre.length + giderlerFiltre.length))}.`
+          priority: 'P3', icon: '🔍', color: [100, 116, 139],
+          title: 'Aykırı Harcamayı İncele',
+          desc: `${top.tx.tarih} tarihinde "${top.tx.kategori}" kategorisinde ${Calc.fmt(top.tx.miktar)} tutarında bir harcama yaptınız (Z=${top.z.toFixed(2)}). Bu tekrarlanabilir mi?`,
+          impact: 'Farkındalık'
         });
       }
 
       // Önerileri çiz
       recs.slice(0, 8).forEach((rec) => {
-        if (y > H - 35) return;
-        _roundRect(doc, M, y, W - 2 * M, 16, 2, [247, 248, 250], [221, 227, 236]);
-        doc.setFillColor(124, 58, 237);
-        doc.rect(M, y, 2.5, 16, 'F');
+        if (y > H - 35) { drawPageFooter(); doc.addPage(); pageNum++; drawPageHeader('PROFESYONEL ÖNERİLER (devam)', dayjs().format('DD MMMM YYYY')); y = 22; }
+        _roundRect(doc, M, y, W - 2 * M, 22, 2, [247, 248, 250], [221, 227, 236]);
+        // Priority badge
+        doc.setFillColor(...rec.color);
+        doc.roundedRect(M + 3, y + 2, 12, 5, 1, 1, 'F');
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, rec.priority, M + 9, y + 5.5, { align: 'center' }, hasUni);
+        // Başlık
         doc.setFont(FONT, 'bold');
         doc.setFontSize(9);
         doc.setTextColor(15, 42, 92);
-        _txt(doc, rec.title, M + 6, y + 5, null, hasUni);
+        _txt(doc, rec.title, M + 18, y + 6, null, hasUni);
+        // Açıklama
         doc.setFont(FONT, 'normal');
         doc.setFontSize(7.5);
         doc.setTextColor(61, 74, 92);
-        const lines = doc.splitTextToSize(rec.text, W - 2 * M - 12);
-        lines.slice(0, 3).forEach((line, idx) => {
-          _txt(doc, line, M + 6, y + 9.5 + idx * 3.5, null, hasUni);
+        const lines = doc.splitTextToSize(rec.desc, W - 2 * M - 24);
+        lines.slice(0, 2).forEach((line, idx) => {
+          _txt(doc, line, M + 18, y + 10.5 + idx * 3.5, null, hasUni);
         });
-        y += 18;
+        // Impact (sağ alt)
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(...rec.color);
+        _txt(doc, rec.impact, W - M - 3, y + 20, { align: 'right' }, hasUni);
+        y += 24;
       });
 
-      // ═══════════════════════════════════════════════════════════════
-      // FOOTER (tüm sayfalar)
-      // ═══════════════════════════════════════════════════════════════
-      const total = doc.internal.getNumberOfPages();
-      for (let i = 1; i <= total; i++) {
-        doc.setPage(i);
-        _footer(doc, i, total, hasUni, FONT);
+      // Kapanış notu
+      if (y < H - 25) {
+        y += 4;
+        _roundRect(doc, M, y, W - 2 * M, 18, 2, [15, 42, 92], null);
+        doc.setFont(FONT, 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(255, 255, 255);
+        _txt(doc, 'RAPOR ÖZETİ', M + 4, y + 6, null, hasUni);
+        doc.setFont(FONT, 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(200, 220, 255);
+        _txt(doc, `Bu rapor ${dayjs().format('DD MMMM YYYY · HH:mm')} tarihinde otomatik oluşturuldu.`, M + 4, y + 10.5, null, hasUni);
+        _txt(doc, `Tüm veriler yerel cihazınızda güvenle saklanmaktadır. EBHA Mani v6.0`, M + 4, y + 14.5, null, hasUni);
       }
 
-      doc.save(`ebhamani_ekstre_${dayjs().format('YYYY-MM-DD_HHmm')}.pdf`);
+      drawPageFooter();
+
+      // ═══ KAYDET ═══
+      doc.save(`ebhamani_pro_rapor_${dayjs().format('YYYY-MM-DD_HHmm')}.pdf`);
       Swal.close();
-      showToast('📄 Genel Ekonomi Raporu indirildi!');
+      showToast('📄 Profesyonel rapor indirildi!');
     } catch (err) {
       console.error('[PDF] Hata:', err);
       Swal.close();
@@ -16522,44 +17566,8 @@ async exportToPDF() {
 
 
 
-  async exportToExcel() {
-    if (typeof window.XLSX === 'undefined') {
-      showToast('❌ Excel motoru yüklenemedi. İnternet bağlantınızı kontrol edin.');
-      return;
-    }
-    try {
-      const rStart = this._raporStart;
-      const rEnd   = this._raporEnd;
-      const gelirlerFiltre = Calc._allGelirler().filter(g => g.tarih >= rStart && g.tarih <= rEnd);
-      const giderlerFiltre = Calc._allGiderler().filter(g => g.tarih >= rStart && g.tarih <= rEnd);
 
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(
-        gelirlerFiltre.map(g=>({ Tip:'Gelir', Miktar:g.miktar, Kategori:g.kategori, Tarih:g.tarih, Aciklama:g.aciklama||'' }))
-      ), 'Gelirler');
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(
-        giderlerFiltre.map(g=>({ Tip:'Gider', Miktar:g.miktar, Kategori:g.kategori, Tarih:g.tarih, Aciklama:g.aciklama||'' }))
-      ), 'Giderler');
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(
-        state.borcalacaklar.map(b=>({
-          Tip: b.tip==='alacak'?'Alacak':'Borç',
-          Kisi: b.kisiAdi,
-          Birim: Calc.birimAdi(b.birim || 'tl'),
-          Miktar: b.miktar,
-          Odenen: (b.payments||[]).reduce((s,p)=>s+p.miktar,0),
-          Kalan: b.miktar - (b.payments||[]).reduce((s,p)=>s+p.miktar,0),
-          Tarih: b.tarih,
-          Durum: b.odendiMi?'Tamamlandı':'Devam Ediyor',
-          Aciklama: b.aciklama||''
-        }))
-      ), 'Borç_Alacak');
-      XLSX.writeFile(wb, `ebhamani_veri_${dayjs().format('YYYY-MM-DD_HHmm')}.xlsx`);
-      showToast('📊 Excel indirildi!');
-    } catch(e) {
-      Swal.fire({ icon:'error', title:'Excel Hatası', text:'Dosya oluşturulamadı.' });
-    }
-  },
-
+  
 async exportToJSON() {
     try {
       const data = {
