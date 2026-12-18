@@ -22883,22 +22883,29 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
 
 })();
 </script>
+
 <!-- ═══════════════════════════════════════════════════════════════
-     FUEL PANEL v4 — Ultra Profesyonel · UNIQUE PREFIX: fp4-
-     v3 ile HİÇBİR sınıf çakışması yok · CSS kalıcı
+     FUEL PANEL v4 — KOMPLE TEK BLOK
+     CSS + render + toggle + pagination + loadPage override
      ═══════════════════════════════════════════════════════════════ -->
 <script>
-(function setupFuelPanelV4Clean() {
+(function setupFuelPanelV4Complete() {
   'use strict';
+
   if (typeof App === 'undefined' || typeof Calc === 'undefined') {
-    setTimeout(setupFuelPanelV4Clean, 100);
+    setTimeout(setupFuelPanelV4Complete, 100);
     return;
   }
-  if (App._fuelPanelV4Clean) { console.log('[Fuel Panel v4 Clean] Zaten aktif'); return; }
+  if (App._fuelPanelV4Complete) {
+    console.log('[Fuel v4] Zaten aktif');
+    return;
+  }
 
-  console.log('%c🔄 Fuel Panel v4 Clean kuruluyor (fp4- prefix)...', 'font-size:13px;font-weight:bold;color:#0F2A5C');
+  console.log('%c🔄 Fuel Panel v4 kuruluyor...', 'font-size:13px;font-weight:bold;color:#0F2A5C');
 
-  // ═══ CSS INJECT (unique ID: fuel-panel-v4-css) ═══
+  // ═══════════════════════════════════════════════════════════════
+  // 1. CSS INJECT
+  // ═══════════════════════════════════════════════════════════════
   if (!document.getElementById('fuel-panel-v4-css')) {
     const css = `
 .fp4-card{background:var(--surface,#fff);border-radius:14px;margin-bottom:14px;box-shadow:0 1px 2px rgba(15,42,92,.04);border:1px solid var(--border,#DDE3EC);overflow:hidden}
@@ -23059,9 +23066,88 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
     style.textContent = css;
     document.head.appendChild(style);
     console.log('  ✓ CSS inject edildi (fp4- prefix)');
+  } else {
+    console.log('  ✓ CSS zaten yüklü');
   }
 
-  // ═══ renderFuelAnalysis (fp4- prefix) ═══
+  // ═══════════════════════════════════════════════════════════════
+  // 2. STATE INIT
+  // ═══════════════════════════════════════════════════════════════
+  if (typeof App._fuelCurrentMode === 'undefined') {
+    try { App._fuelCurrentMode = localStorage.getItem('fuel_mode') || 'lpg'; }
+    catch (e) { App._fuelCurrentMode = 'lpg'; }
+  }
+  if (!Array.isArray(App._fuelTransitions)) {
+    try {
+      App._fuelTransitions = JSON.parse(localStorage.getItem('fuel_transitions') || '[]');
+      if (!Array.isArray(App._fuelTransitions)) App._fuelTransitions = [];
+    } catch (e) { App._fuelTransitions = []; }
+  }
+  if (typeof App._fuelHistoryPage === 'undefined') App._fuelHistoryPage = 1;
+  if (typeof App._fuelHistoryPerPage === 'undefined') App._fuelHistoryPerPage = 6;
+  console.log('  ✓ State init tamam');
+
+  // ═══════════════════════════════════════════════════════════════
+  // 3. MODE TOGGLE
+  // ═══════════════════════════════════════════════════════════════
+  App.toggleFuelMode = async function(targetMode) {
+    const currentMode = this._fuelCurrentMode || 'lpg';
+    if (currentMode === targetMode) return;
+
+    const { value: km, isConfirmed } = await Swal.fire({
+      title: 'Geçiş Yapılıyor',
+      html: `<div style="text-align:center;"><div style="font-size:17px;font-weight:800;margin-bottom:8px;color:#0F2A5C;">${currentMode.toUpperCase()} → ${targetMode.toUpperCase()}</div><div style="font-size:12px;color:#7B8A9E;margin-bottom:14px;">Güncel kilometre bilgisini girin<br><small>(Geçiş bu km ile kaydedilir)</small></div></div>`,
+      input: 'number',
+      inputPlaceholder: 'Örn: 45250',
+      inputAttributes: { min: 0, step: 1 },
+      showCancelButton: true,
+      confirmButtonText: 'Geçiş Yap',
+      cancelButtonText: 'İptal',
+      confirmButtonColor: '#0F2A5C',
+      cancelButtonColor: '#6B7280',
+      inputValidator: (v) => {
+        if (!v || isNaN(v)) return 'Geçerli bir km girin';
+        const n = parseInt(v, 10);
+        if (n <= 0) return 'Km 0\'dan büyük olmalı';
+        return null;
+      }
+    });
+
+    if (!isConfirmed || !km) return;
+
+    this._fuelTransitions.push({
+      tarih: dayjs().format('YYYY-MM-DD'),
+      time: dayjs().format('HH:mm'),
+      from: currentMode,
+      to: targetMode,
+      km: parseInt(km, 10)
+    });
+    try { localStorage.setItem('fuel_transitions', JSON.stringify(this._fuelTransitions)); } catch (e) {}
+    this._fuelCurrentMode = targetMode;
+    try { localStorage.setItem('fuel_mode', targetMode); } catch (e) {}
+
+    if (typeof showToast === 'function') showToast(`✓ ${targetMode.toUpperCase()} moduna geçildi`);
+    this.renderFuelAnalysis();
+  };
+  console.log('  ✓ toggleFuelMode aktif');
+
+  // ═══════════════════════════════════════════════════════════════
+  // 4. PAGINATION
+  // ═══════════════════════════════════════════════════════════════
+  App.setFuelHistoryPage = function(page) {
+    const stats = Calc.fuelStats();
+    const perPage = this._fuelHistoryPerPage || 6;
+    const totalPages = Math.max(1, Math.ceil((stats.items || []).length / perPage));
+    if (page < 1) page = 1;
+    if (page > totalPages) page = totalPages;
+    this._fuelHistoryPage = page;
+    this.renderFuelAnalysis();
+  };
+  console.log('  ✓ setFuelHistoryPage aktif');
+
+  // ═══════════════════════════════════════════════════════════════
+  // 5. RENDER FUEL ANALYSIS
+  // ═══════════════════════════════════════════════════════════════
   App.renderFuelAnalysis = function() {
     const el = document.getElementById('fuelAnalysisCard');
     if (!el) return;
@@ -23224,13 +23310,74 @@ document.addEventListener('click', () => { requestPersistentStorage(); }, { once
       try {
         App._fuelChartId = 'fuelAnalysisChart';
         if (typeof App._renderFuelTrendChart === 'function') App._renderFuelTrendChart(stats.items);
-      } catch (e) { console.warn('[FuelPro v4 Clean] Chart:', e); }
+      } catch (e) { console.warn('[FuelPro v4] Chart:', e); }
     });
   };
+  console.log('  ✓ renderFuelAnalysis aktif');
 
-  App._fuelPanelV4Clean = true;
-  console.log('%c✅ Fuel Panel v4 Clean aktif (fp4- prefix)', 'color:#047857;font-weight:bold');
+  // ═══════════════════════════════════════════════════════════════
+  // 6. LOADPAGE OVERRIDE — Arşiv sil, Araçlar ekle
+  // ═══════════════════════════════════════════════════════════════
+  const _origLoadPage = App.loadPage;
+  App.loadPage = async function(name) {
+    await _origLoadPage.call(this, name);
 
+    // Arşiv: paneli kaldır
+    if (name === 'arsiv') {
+      setTimeout(() => {
+        const el = document.getElementById('fuelAnalysisCard');
+        if (el) { el.remove(); console.log('[Fuel v4] Arşivden kart silindi'); }
+      }, 150);
+    }
+
+    // Diğer sayfalarda paneli kaldır
+    if (name !== 'araclar') {
+      setTimeout(() => {
+        const el = document.getElementById('fuelAnalysisCard');
+        if (el) el.remove();
+      }, 300);
+    }
+
+    // Araçlar: kartı ekle + render et
+    if (name === 'araclar') {
+      let attempts = 0;
+      const interval = setInterval(() => {
+        attempts++;
+        const view = document.getElementById('view');
+        if (!view) return;
+
+        if (view.querySelector('.spinner-wrap')) {
+          if (attempts > 30) clearInterval(interval);
+          return;
+        }
+
+        let card = document.getElementById('fuelAnalysisCard');
+        if (!card) {
+          card = document.createElement('div');
+          card.id = 'fuelAnalysisCard';
+          view.appendChild(card);
+          console.log('[Fuel v4] Kart Araçlar\'a eklendi');
+        }
+
+        try {
+          App.renderFuelAnalysis();
+          console.log('[Fuel v4] Akaryakıt Analizi render edildi');
+        } catch (e) {
+          console.warn('[Fuel v4] render:', e);
+        }
+
+        clearInterval(interval);
+      }, 100);
+
+      setTimeout(() => clearInterval(interval), 3500);
+    }
+  };
+  console.log('  ✓ loadPage override aktif');
+
+  App._fuelPanelV4Complete = true;
+  console.log('%c✅ Fuel Panel v4 KOMPLE aktif — CSS + render + toggle + pagination + loadPage', 'color:#047857;font-weight:bold');
+
+  // Araçlar sayfasındaysak hemen yenile
   if (App.currentPage === 'araclar' && document.getElementById('fuelAnalysisCard')) {
     setTimeout(() => { try { App.renderFuelAnalysis(); console.log('  ✓ Panel yenilendi'); } catch (e) {} }, 100);
   }
